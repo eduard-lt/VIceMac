@@ -83,10 +83,14 @@ struct Installed: Equatable {
     var toolkit: URL?
     var winmac: String?
     var engine = false
+    /// The engine here has Apple’s files, also when it is of an older version.
+    var appleFiles = false
     var freeGB = 0
 
     var complete: Bool { winmac != nil && engine }
 
+    static let engineLibraries = Paths.winmac.appendingPathComponent("target/wine-cx/lib")
+    /// Versions 1.0 and 1.1 kept a copy here.
     static let keptToolkit = Paths.home.appendingPathComponent("Library/Application Support/VIceMac/Game_Porting_Toolkit.dmg")
 
     static func look() -> Installed {
@@ -96,7 +100,8 @@ struct Installed: Equatable {
         i.winmac = winmacVersion()
         i.engine = i.winmac != nil && engineReady(for: i.winmac!)
         // Downloads is only read while the toolkit is needed, because macOS asks the player for access to it.
-        if fm.fileExists(atPath: keptToolkit.path) { i.toolkit = keptToolkit } else if !i.engine { i.toolkit = downloadedToolkit() }
+        i.appleFiles = fm.fileExists(atPath: engineLibraries.appendingPathComponent("external/D3DMetal.framework").path)
+        if fm.fileExists(atPath: keptToolkit.path) { i.toolkit = keptToolkit } else if !i.engine, !i.appleFiles { i.toolkit = downloadedToolkit() }
         let bytes = try? Paths.winmac.deletingLastPathComponent().resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage
         i.freeGB = Int((bytes ?? 0) / 1_000_000_000)
         return i
@@ -122,10 +127,13 @@ struct Installed: Equatable {
             .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }?["version"] as? String
     }
 
+    static let downloads = Paths.home.appendingPathComponent("Downloads")
+    /// False when the player, or macOS, doesn’t let VIceMac look there.
+    static func downloadsReadable() -> Bool { (try? FileManager.default.contentsOfDirectory(atPath: downloads.path)) != nil }
+
     static func downloadedToolkit() -> URL? {
-        let folder = Paths.home.appendingPathComponent("Downloads")
         func date(_ u: URL) -> Date { (try? u.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast }
-        return ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [])
+        return ((try? FileManager.default.contentsOfDirectory(at: downloads, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [])
             .filter { $0.lastPathComponent.hasPrefix("Game_Porting_Toolkit") && $0.pathExtension == "dmg" }.max { date($0) < date($1) }
     }
 }
@@ -144,6 +152,8 @@ final class Installer: ObservableObject {
     @Published var available: Release?
     @Published var checking = false
     @Published var checkResult: String?
+    @Published var downloadsBlocked = false
+    @Published var updating = false
     @Published var newApp: AppRelease?
     @Published var appResult: String?
     @Published var checkingApp = false
@@ -166,6 +176,7 @@ final class Installer: ObservableObject {
     func update(_ model: Model) {
         guard let release = available else { return }
         start(model) {
+            self.updating = true
             // A missing toolkit is asked for before anything changes, so an update never leaves a WinMac that can't play.
             let readyBuilt = Installed.readyBuiltVersion() != nil
             if readyBuilt { _ = try await self.toolkit() }
@@ -225,8 +236,10 @@ final class Installer: ObservableObject {
             let awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: "Setting up WinMac")
             do { try await work() } catch is CancellationError {} catch { failure = error.localizedDescription }
             ProcessInfo.processInfo.endActivity(awake)
+            if let made { try? FileManager.default.removeItem(at: made.deletingLastPathComponent()) }
+            made = nil
             await look()
-            stage = nil; percent = nil
+            stage = nil; percent = nil; updating = false
             model.refresh()
         }
     }
@@ -248,7 +261,6 @@ final class Installer: ObservableObject {
             enter(.engine, "Installing the engine")
             _ = try await script(Paths.winmac.appendingPathComponent("tools/macos/install-engine.sh").path,
                                  ["--dmg", dmg.path] + (Installed.readyBuiltVersion() != nil ? ["--replace"] : []))
-            keep(dmg)
         }
     }
 
@@ -274,26 +286,54 @@ final class Installer: ObservableObject {
         while true {
             if let chosen { return chosen }
             if FileManager.default.fileExists(atPath: Installed.keptToolkit.path) { return Installed.keptToolkit }
+            if let made { return made }
+            if stage != .toolkit, let own = try await toolkitFromEngine() { made = own; return own }
             if let found = await Task.detached(operation: { Installed.downloadedToolkit() }).value { return found }
             if stage != .toolkit { enter(.toolkit, "Waiting for Apple’s Game Porting Toolkit") }
+            downloadsBlocked = await Task.detached { !Installed.downloadsReadable() }.value
             try await Task.sleep(for: .seconds(3))
         }
     }
     private var chosen: URL?
+    private var made: URL?
+
+    /// The engine being replaced has Apple’s files already, so nobody downloads them twice. WinMac’s script only takes
+    /// a .dmg laid out like Apple’s, so one is made for it. Nil if there is no engine or it couldn’t be made.
+    private func toolkitFromEngine() async throws -> URL? {
+        let lib = Installed.engineLibraries
+        guard FileManager.default.fileExists(atPath: lib.appendingPathComponent("external/D3DMetal.framework").path) else { return nil }
+        detail = "Keeping Apple’s files from the engine you have"; percent = nil
+        let work = FileManager.default.temporaryDirectory.appendingPathComponent("vicemac-toolkit-\(UUID().uuidString)")
+        do {
+            _ = try await run("/bin/bash", ["-c", Self.packToolkit, "toolkit", lib.path, work.path], otherwise: "Apple’s files couldn’t be reused.")
+            return work.appendingPathComponent("Game_Porting_Toolkit.dmg")
+        } catch { try? FileManager.default.removeItem(at: work); return nil }
+    }
+
+    /// Apple’s part of the engine is the external folder, the links into it, libcrossarchitecture and the .dll of the same name as each.
+    nonisolated static let packToolkit = """
+    set -euo pipefail
+    lib=$1 work=$2 to=$2/in/redist/lib
+    mkdir -p "$to" "$work/out"
+    ditto "$lib/external" "$to/external"
+    for link in "$lib"/wine/*-unix/*.so; do
+        unix=$(basename "$(dirname "$link")") name=$(basename "$link" .so)
+        case $name:$(readlink "$link" || true) in libcrossarchitecture:*|*:*external/*) ;; *) continue ;; esac
+        windows=${unix%-unix}-windows
+        mkdir -p "$to/wine/$unix" "$to/wine/$windows"
+        cp -P "$link" "$to/wine/$unix/"
+        [ ! -f "$lib/wine/$windows/$name.dll" ] || cp -p "$lib/wine/$windows/$name.dll" "$to/wine/$windows/"
+    done
+    hdiutil create -quiet -format UDRO -srcfolder "$work/in" "$work/out/Evaluation.dmg"
+    hdiutil create -quiet -format UDRO -srcfolder "$work/out" "$work/Game_Porting_Toolkit.dmg"
+    rm -rf "${work:?}/in" "${work:?}/out"
+    """
 
     func chooseToolkit() {
         let panel = NSOpenPanel()
         panel.message = "Choose Apple’s Game Porting Toolkit .dmg"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         if url.pathExtension == "dmg" { chosen = url; installed.toolkit = url; failure = nil } else { failure = "Choose the .dmg file you downloaded from Apple." }
-    }
-
-    /// Every engine update needs the toolkit again. A copy on the same disk takes no extra space while the download is still there.
-    private func keep(_ dmg: URL) {
-        guard dmg != Installed.keptToolkit else { return }
-        try? FileManager.default.createDirectory(at: Installed.keptToolkit.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? FileManager.default.removeItem(at: Installed.keptToolkit)
-        try? FileManager.default.copyItem(at: dmg, to: Installed.keptToolkit)
     }
 
     private func script(_ path: String, _ args: [String]) async throws -> String {
@@ -310,9 +350,10 @@ final class Installer: ObservableObject {
         let log = try? FileHandle(forWritingTo: Self.log)
         _ = try? log?.seekToEnd()
         defer { try? log?.close() }
+        let lines = Self.lines(of: p, pipe.fileHandleForReading)
         try p.run()
         var output = ""
-        for try await line in pipe.fileHandleForReading.bytes.lines {
+        for await line in lines {
             output += line + "\n"
             try? log?.write(contentsOf: Data((line + "\n").utf8))
             switch Progress(line) {
@@ -324,6 +365,27 @@ final class Installer: ObservableObject {
         p.waitUntilExit()
         guard p.terminationStatus == 0 else { throw Problem(text ?? Self.reason(output)) }
         return output
+    }
+
+    /// What a program writes, until it ends. A helper it leaves running keeps the pipe open, so the pipe alone would never end.
+    nonisolated static func lines(of p: Process, _ reading: FileHandle) -> AsyncStream<String> {
+        AsyncStream { stream in
+            nonisolated(unsafe) var rest = Data()  // only the handler below uses it, one call at a time
+            reading.readabilityHandler = { handle in
+                let new = handle.availableData
+                rest += new
+                while let end = rest.firstIndex(of: 10) {
+                    if end > rest.startIndex { stream.yield(String(decoding: rest[rest.startIndex..<end], as: UTF8.self)) }
+                    rest = Data(rest[(end + 1)...])
+                }
+                if new.isEmpty {
+                    if !rest.isEmpty { stream.yield(String(decoding: rest, as: UTF8.self)) }
+                    handle.readabilityHandler = nil; stream.finish()
+                }
+            }
+            // The last lines may still be on their way when the program ends.
+            p.terminationHandler = { _ in DispatchQueue.global().asyncAfter(deadline: .now() + 2) { reading.readabilityHandler = nil; stream.finish() } }
+        }
     }
 
     enum Progress: Equatable {

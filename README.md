@@ -60,7 +60,7 @@ Free. Apple silicon, macOS 15 or later. [All releases](https://github.com/eduard
 2. Open VIceMac. macOS blocks it the first time, because the app isn't notarized by Apple. Go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway**.
 3. Choose your game folder. VIceMac installs the rest.
 
-Setup asks you for one file, because only Apple may hand it out: the [Game Porting Toolkit](https://developer.apple.com/games/game-porting-toolkit/), free with any Apple Account. Leave it in Downloads and setup carries on by itself.
+Setup asks you for one file, because only Apple may hand it out: the [Game Porting Toolkit](https://developer.apple.com/games/game-porting-toolkit/), free with any Apple Account. Leave it in Downloads and setup carries on by itself. Updates reuse it, so you only download it once.
 
 If you'd rather not open a downloaded app, [build it yourself](#build-it-yourself). It takes one command.
 

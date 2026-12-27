@@ -23,7 +23,16 @@ import Foundation
                 try await Task.sleep(for: .milliseconds(200))
             }
             print("failure:", installer.failure ?? "none"); print(installer.installed)
-        default: try quick()
+        default:
+            let p = Process(), pipe = Pipe(), start = Date()
+            p.executableURL = URL(fileURLWithPath: "/bin/bash"); p.arguments = ["-c", "sleep 20 & echo one; echo; printf two"]
+            p.standardOutput = pipe
+            let lines = Installer.lines(of: p, pipe.fileHandleForReading)
+            try p.run()
+            var got: [String] = []
+            for await line in lines { got.append(line) }
+            expect(got.first == "one" && Date().timeIntervalSince(start) < 10, "a helper left running doesn’t keep setup waiting")
+            try quick()
         }
     }
 

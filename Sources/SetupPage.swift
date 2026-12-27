@@ -35,15 +35,23 @@ struct SetupPage: View {
     private var main: some View {
         Panel {
             if installer.stage == .toolkit {
-                Text("Download one file from Apple").font(.system(size: 19, weight: .semibold))
-                Text("Only Apple may hand out its Game Porting Toolkit. Sign in with any free Apple Account, download the newest version and leave the .dmg in Downloads. Setup finds it there and goes on by itself.")
+                Text(installer.updating ? "The update needs one file from Apple" : "One file has to come from Apple").font(.system(size: 19, weight: .semibold))
+                Text("It’s the Game Porting Toolkit, which helps run Windows games on a Mac. It’s free, but only Apple may hand it out.\(installer.updating ? " Nothing has been changed yet, so you can also cancel and keep playing." : "")")
                     .foregroundStyle(Theme.soft).fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("1. Open Apple’s download page and sign in with your Apple Account.")
+                    Text("2. Download the newest **Game Porting Toolkit**. The file ends in .dmg.")
+                    Text(installer.downloadsBlocked ? "3. Come back here and choose the file." : "3. Leave it in Downloads and don’t open it. VIceMac goes on when the download is done.")
+                }
                 HStack(spacing: 12) {
-                    big("Open Apple’s Page") { NSWorkspace.shared.open(URL(string: "https://developer.apple.com/games/game-porting-toolkit/")!) }
-                    Button("Choose the .dmg…") { installer.chooseToolkit() }.controlSize(.large)
-                    Button("Stop") { installer.cancelWaiting() }.controlSize(.large)
-                    ProgressView().controlSize(.small)
-                    Text("Looking in Downloads").foregroundStyle(Theme.soft)
+                    big("Open Apple’s Download Page") { NSWorkspace.shared.open(URL(string: "https://developer.apple.com/download/all/?q=game%20porting%20toolkit")!) }
+                    Button("Choose the File…") { installer.chooseToolkit() }.controlSize(.large)
+                    Button(installer.updating ? "Cancel Update" : "Cancel") { installer.cancelWaiting() }.controlSize(.large)
+                }
+                if installer.downloadsBlocked {
+                    Label("macOS doesn’t let VIceMac look in Downloads, so it can’t find the file by itself.", systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.orange)
+                } else {
+                    Label("Waiting for you. The file isn’t in Downloads yet.", systemImage: "hourglass").foregroundStyle(Theme.soft)
                 }
             } else if installer.busy {
                 Text(installer.detail + (installer.percent.map { ", \(Int($0))%" } ?? "")).font(.system(size: 19, weight: .semibold))
@@ -57,7 +65,7 @@ struct SetupPage: View {
                 big("Choose Game Folder…") { choose() }
             } else if !has.complete {
                 Text("Your game is found").font(.system(size: 19, weight: .semibold))
-                Text("VIceMac installs what is missing. It takes a few minutes and about 4 GB.\(has.toolkit == nil ? " One file has to come from you: Apple’s Game Porting Toolkit. Setup shows you where when it’s needed." : "")\(has.rosetta ? "" : " Installing Rosetta 2 accepts Apple’s licence for it, and macOS asks for your password.")")
+                Text("VIceMac installs what is missing. It takes a few minutes and about 4 GB.\(has.toolkit == nil && !has.appleFiles ? " One file has to come from you: Apple’s Game Porting Toolkit. Setup shows you where when it’s needed." : "")\(has.rosetta ? "" : " Installing Rosetta 2 accepts Apple’s licence for it, and macOS asks for your password.")")
                     .foregroundStyle(Theme.soft).fixedSize(horizontal: false, vertical: true)
                 big(installer.failure == nil ? "Install Everything" : "Try Again") { installer.setUp(model) }
             } else {
@@ -100,7 +108,7 @@ struct SetupPage: View {
                 if gameReady { Button("Change…") { choose() }.disabled(installer.busy || model.running) }
             }
             part("Rosetta 2", has.rosetta, has.rosetta ? "Installed" : "Apple’s translator for Intel programs") {}
-            part("Game Porting Toolkit", has.toolkit != nil || has.engine, has.toolkit != nil ? "Found" : has.engine ? "Already in the engine. The next update asks for it again" : "A free download from Apple") {}
+            part("Game Porting Toolkit", has.toolkit != nil || has.appleFiles, has.appleFiles ? "Already in the engine, and kept when WinMac updates" : has.toolkit != nil ? "Found" : "A free download from Apple") {}
             part("WinMac", has.winmac != nil, has.winmac.map { "Version \($0)" } ?? "Installed from GitHub into \(Paths.winmac.path.replacingOccurrences(of: Paths.home.path, with: "~"))") {}
             part("Engine", has.engine, has.engine ? "Matches this version of WinMac" : "Wine and the graphics parts, ready-built") {}
             part("Free space", has.freeGB >= 10, "\(has.freeGB) GB. The engine needs 4 GB, and graphics files grow as you play") {}
