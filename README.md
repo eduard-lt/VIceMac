@@ -1,0 +1,119 @@
+<div align="center">
+
+<img src="docs/icon.png" width="128" alt="VIceMac icon">
+
+# VIceMac
+
+**A native Mac launcher for playing your own copy of GTA VI through [WinMac](https://github.com/sahib453/WinMac).**
+
+Choose your game folder. VIceMac installs what's missing, keeps it up to date and gives you real settings.
+
+<a href="https://github.com/eduard-lt/VIceMac/releases/latest/download/VIceMac.zip"><img src="docs/download.svg" height="52" alt="Download for Mac"></a>
+&nbsp;
+<a href="https://ko-fi.com/eduardolteanu"><img src="docs/coffee.svg" height="52" alt="Buy me a coffee"></a>
+
+Free. Apple silicon, macOS 15 or later. [All releases](https://github.com/eduard-lt/VIceMac/releases)
+
+<img src="docs/picture.png" width="860" alt="The Picture page, with profiles, console version and lighting">
+
+</div>
+
+> [!IMPORTANT]
+> You need your own copy of the game. VIceMac contains no game files and doesn't help you get them.
+
+## What it does
+
+**Sets everything up.** Rosetta 2, WinMac and its engine are installed for you. When a new WinMac comes out, VIceMac shows what changed, backs up your saves and updates it when you click.
+
+**Makes the picture yours.** Switch between Balanced, Smooth, Best looking and On battery, or save your own profile. Choose Series S or Series X graphics, resolution, sharpness, ray tracing, FSR 4, frame generation, HDR and a frame rate limit.
+
+**Lets you play your way.** Change every key and mouse button, bring in a `bindings.ini` from VODKA, and choose which controller buttons the game shows.
+
+**Looks after your saves.** They are backed up before every start, and you can go back to any backup. Saves from VODKA can be imported.
+
+**Explains crashes.** If the game closes with an error, VIceMac reads the log and suggests fixes to try, many of them one click away.
+
+**Goes deeper if you want.** Add `.asi`, `.dll` and Lua mods, or search every switch WinMac offers, each with an explanation.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/setup.png" alt="The Setup page, showing what is installed and the storage used"></td>
+    <td width="50%"><img src="docs/keyboard.png" alt="The Keyboard page, with mouse and driving options"></td>
+  </tr>
+  <tr>
+    <td align="center">Setup and storage</td>
+    <td align="center">Keyboard and mouse</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/crash.png" alt="The crash window, with fixes to try"></td>
+    <td width="50%"><img src="docs/advanced.png" alt="The Advanced page, with searchable switches"></td>
+  </tr>
+  <tr>
+    <td align="center">Crash help</td>
+    <td align="center">Advanced switches</td>
+  </tr>
+</table>
+
+## Install
+
+1. [Download VIceMac.zip](https://github.com/eduard-lt/VIceMac/releases/latest/download/VIceMac.zip), open it and drag VIceMac to Applications.
+2. Open VIceMac. macOS blocks it the first time, because the app isn't notarized by Apple. Go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway**.
+3. Choose your game folder. VIceMac installs the rest.
+
+Setup asks you for one file, because only Apple may hand it out: the [Game Porting Toolkit](https://developer.apple.com/games/game-porting-toolkit/), free with any Apple Account. Leave it in Downloads and setup carries on by itself.
+
+If you'd rather not open a downloaded app, [build it yourself](#build-it-yourself). It takes one command.
+
+## What you need
+
+- A Mac with Apple silicon and macOS 15 or later
+- 16 GB of memory. Series X graphics are best with more than 24 GB
+- About 4 GB for the engine, plus room for graphics files that grow as you play
+- Your own copy of the game
+
+## Questions
+
+**How well does it run?**
+That depends on your Mac and settings. WinMac does the heavy lifting and is still in development, so expect rough edges. Start with Balanced, then try Smooth if you want more speed.
+
+**Why does the first start take so long?**
+WinMac prepares the game's graphics for your Mac. It happens again after some picture changes and updates. **Prepare Graphics** on the Setup page does it ahead of time.
+
+**Does it change my game files?**
+No. It reads them and leaves them where they are.
+
+**Something is broken. Where do I report it?**
+Problems with the launcher belong in [VIceMac's issues](https://github.com/eduard-lt/VIceMac/issues). Problems inside the game usually belong in [WinMac's](https://github.com/sahib453/WinMac/issues). **Copy Report** on the Setup page collects the details. Read it before you post it.
+
+## Support
+
+VIceMac is free and made in my spare time. If it got you into Leonida, you can [buy me a coffee](https://ko-fi.com/eduardolteanu). That supports this launcher. The part that makes the game run is [WinMac](https://github.com/sahib453/WinMac), so give them a star too.
+
+## Build it yourself
+
+You need Apple's command line tools (`xcode-select --install`).
+
+```bash
+bash build.sh
+```
+
+This puts VIceMac in Applications. `bash tests/check.sh` runs the checks, and `bash release.sh` makes the zip for a release.
+
+<details>
+<summary>Where things are in the code</summary>
+
+- `Sources/Installer.swift`: setup and updates, done by WinMac's own scripts
+- `Sources/Model.swift`: settings, starting the game, reading its log, saves and backups
+- `Sources/Profiles.swift`, `Crash.swift`, `Storage.swift`: profiles, crash help, and the check of the game's files
+- `Sources/Keys.swift`, `Knobs.swift`, `Mods.swift`, `SaveImport.swift`, `Pad.swift`: keys, advanced switches, mods, save import and controllers
+- `Sources/App.swift`, `Panels.swift` and the `*Page.swift` files: the window and its pages
+
+`tests/check.sh install` and `tests/check.sh update` run the real download, in the folders that `VICEMAC_WINMAC` and `VICEMAC_SUPPORT` name.
+
+</details>
+
+VIceMac is under the [MIT licence](LICENSE). WinMac has its own.
+
+---
+
+<sub>VIceMac is an unofficial fan project. It isn't affiliated with or endorsed by Rockstar Games, Take-Two Interactive, Microsoft, Apple or WinMac. Grand Theft Auto is a trademark of Take-Two Interactive.</sub>

@@ -1,0 +1,179 @@
+import SwiftUI
+
+/// First-time setup, updates and help, on one page.
+struct SetupPage: View {
+    @EnvironmentObject var model: Model
+    @EnvironmentObject var installer: Installer
+    @Binding var page: Page
+    @State private var dropping = false
+    @State private var copied = false
+
+    private var has: Installed { installer.installed }
+    private var gameReady: Bool { FileManager.default.fileExists(atPath: model.options.executable.path) }
+    private var ready: Bool { has.complete && gameReady }
+
+    var body: some View {
+        Scroller(title: ready ? "Setup" : "Set up your Mac") {
+            if let new = installer.available, !installer.busy, ready { update(new) }
+            main
+            if installer.looked { parts; StoragePanel() }
+            if has.winmac != nil { updates }
+            icon
+            help
+        }
+        .task { await installer.look() }
+        .dropDestination(for: URL.self) { urls, _ in
+            guard !installer.busy, !model.running, let url = urls.first, model.useGame(at: url) else { return false }
+            if !has.complete { installer.setUp(model) }
+            return true
+        } isTargeted: { dropping = $0 }
+    }
+
+    // MARK: The one thing to do next
+
+    private var main: some View {
+        Panel {
+            if installer.stage == .toolkit {
+                Text("Download one file from Apple").font(.system(size: 19, weight: .semibold))
+                Text("Only Apple may hand out its Game Porting Toolkit. Sign in with any free Apple Account, download the newest version and leave the .dmg in Downloads. Setup finds it there and goes on by itself.")
+                    .foregroundStyle(Theme.soft).fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 12) {
+                    big("Open Apple’s Page") { NSWorkspace.shared.open(URL(string: "https://developer.apple.com/games/game-porting-toolkit/")!) }
+                    Button("Choose the .dmg…") { installer.chooseToolkit() }.controlSize(.large)
+                    Button("Stop") { installer.cancelWaiting() }.controlSize(.large)
+                    ProgressView().controlSize(.small)
+                    Text("Looking in Downloads").foregroundStyle(Theme.soft)
+                }
+            } else if installer.busy {
+                Text(installer.detail + (installer.percent.map { ", \(Int($0))%" } ?? "")).font(.system(size: 19, weight: .semibold))
+                if let n = installer.percent { ProgressView(value: n, total: 100) } else { ProgressView().progressViewStyle(.linear) }
+                Text("Keep VIceMac open. You can use your Mac for other things.").foregroundStyle(Theme.soft)
+            } else if !gameReady {
+                Text("Choose your game folder").font(.system(size: 19, weight: .semibold))
+                Text(has.complete ? "Everything else is ready. Your files are never moved, changed or uploaded."
+                                  : "Pick the folder with your own copy, or drop it here. VIceMac then installs everything it needs. Your game files are never moved, changed or uploaded.")
+                    .foregroundStyle(Theme.soft).fixedSize(horizontal: false, vertical: true)
+                big("Choose Game Folder…") { choose() }
+            } else if !has.complete {
+                Text("Your game is found").font(.system(size: 19, weight: .semibold))
+                Text("VIceMac installs what is missing. It takes a few minutes and about 4 GB.\(has.toolkit == nil ? " One file has to come from you: Apple’s Game Porting Toolkit. Setup shows you where when it’s needed." : "")\(has.rosetta ? "" : " Installing Rosetta 2 accepts Apple’s licence for it, and macOS asks for your password.")")
+                    .foregroundStyle(Theme.soft).fixedSize(horizontal: false, vertical: true)
+                big(installer.failure == nil ? "Install Everything" : "Try Again") { installer.setUp(model) }
+            } else {
+                Text(model.game.warning == nil ? "Everything is ready" : "Your game isn’t complete yet").font(.system(size: 19, weight: .semibold))
+                Text(model.game.warning ?? "Preparing the graphics now saves the long wait at the first start. It can take several minutes and uses the whole Mac.")
+                    .foregroundStyle(Theme.soft).fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 12) {
+                    big("Go to Play") { page = .play }
+                    Button("Prepare Graphics") { model.play(prepareOnly: true); page = .play }.controlSize(.large).disabled(model.running || model.game.warning != nil)
+                }
+            }
+            if let failure = installer.failure, !installer.busy {
+                Label { Text(failure).fixedSize(horizontal: false, vertical: true).textSelection(.enabled) } icon: { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.orange) }
+                HStack {
+                    Button("Show Log") { NSWorkspace.shared.activateFileViewerSelecting([Installer.log]) }
+                    Button("Use Another Toolkit .dmg…") { installer.chooseToolkit() }
+                }
+            }
+        }.overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Theme.pink, lineWidth: dropping ? 2 : 0))
+    }
+
+    private func choose() {
+        model.chooseGame()
+        if gameReady, !has.complete { installer.setUp(model) }
+    }
+
+    private func big(_ title: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(.system(size: 15, weight: .bold)).foregroundStyle(Theme.night).padding(.horizontal, 20).frame(height: 40)
+                .background(Theme.sunset, in: RoundedRectangle(cornerRadius: 11)).opacity(model.running ? 0.45 : 1)
+        }.buttonStyle(.plain).disabled(model.running)
+    }
+
+    // MARK: What is there
+
+    private var parts: some View {
+        Panel {
+            Text("What the game needs").font(.headline)
+            part("Your game", gameReady && model.game.warning == nil, model.game.warning ?? (gameReady ? model.options.game.replacingOccurrences(of: Paths.home.path, with: "~") : "Your own copy, with game_scarlett_master.exe in it")) {
+                if gameReady { Button("Change…") { choose() }.disabled(installer.busy || model.running) }
+            }
+            part("Rosetta 2", has.rosetta, has.rosetta ? "Installed" : "Apple’s translator for Intel programs") {}
+            part("Game Porting Toolkit", has.toolkit != nil || has.engine, has.toolkit != nil ? "Found" : has.engine ? "Already in the engine. The next update asks for it again" : "A free download from Apple") {}
+            part("WinMac", has.winmac != nil, has.winmac.map { "Version \($0)" } ?? "Installed from GitHub into \(Paths.winmac.path.replacingOccurrences(of: Paths.home.path, with: "~"))") {}
+            part("Engine", has.engine, has.engine ? "Matches this version of WinMac" : "Wine and the graphics parts, ready-built") {}
+            part("Free space", has.freeGB >= 10, "\(has.freeGB) GB. The engine needs 4 GB, and graphics files grow as you play") {}
+        }
+    }
+
+    private func part<C: View>(_ title: String, _ ok: Bool, _ detail: String, @ViewBuilder _ control: @escaping () -> C) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: ok ? "checkmark.circle.fill" : "circle.dashed").font(.system(size: 18)).foregroundStyle(ok ? Theme.pink : Theme.soft)
+                .accessibilityLabel(ok ? "Ready" : "Missing")
+            Row(title: title, detail: detail, control: control)
+        }
+    }
+
+    // MARK: Updates
+
+    private func update(_ new: Release) -> some View {
+        Panel {
+            Row(title: "WinMac \(new.version) is out", detail: "You have \(has.winmac ?? "an older version"). Your saves are backed up first, and your settings stay.") {
+                big("Update") { installer.update(model) }
+            }
+            if !new.notes.isEmpty {
+                DisclosureGroup("What’s new") {
+                    ScrollView {
+                        Text((try? AttributedString(markdown: new.notes, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(new.notes))
+                            .foregroundStyle(Theme.soft).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
+                    }.frame(maxHeight: 220).padding(.top, 6)
+                }
+            }
+        }
+    }
+
+    private var updates: some View {
+        Panel {
+            Text("Updates").font(.headline)
+            Row(title: "WinMac \(has.winmac ?? "")", detail: installer.checkResult ?? "Looks for a newer version on GitHub.") {
+                if installer.checking { ProgressView().controlSize(.small) } else { Button("Check Now") { installer.check(manual: true) }.disabled(installer.busy) }
+            }
+            Switch(title: "Check when VIceMac opens", detail: "Tells you about a new version. It never installs one by itself.", on: $model.options.autoUpdateCheck)
+        }
+    }
+
+    private var icon: some View {
+        Panel {
+            Text("App icon").font(.headline)
+            HStack(spacing: 14) {
+                ForEach(AppIcon.allCases) { choice in
+                    let on = model.options.icon == choice
+                    Button { model.useIcon(choice) } label: {
+                        HStack(spacing: 12) {
+                            Image(nsImage: (choice == .game ? model.options.gameIcon : NSImage(named: "AppIcon")) ?? NSImage()).resizable().frame(width: 64, height: 64)
+                            Text(choice.title).font(.system(size: 14, weight: .medium))
+                            Spacer()
+                            Image(systemName: on ? "checkmark.circle.fill" : "circle").foregroundStyle(on ? Theme.pink : Theme.soft)
+                        }.padding(10).padding(.trailing, 6).background(Theme.well, in: RoundedRectangle(cornerRadius: 12))
+                            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.pink, lineWidth: on ? 2 : 0)).contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
+                }
+            }
+            Text("The Grand Theft Auto VI one is the cover from your own copy of the game.").font(.callout).foregroundStyle(Theme.soft)
+        }
+    }
+
+    private var help: some View {
+        Panel {
+            Text("Help").font(.headline)
+            Row(title: "Report a problem", detail: "Copies your Mac’s details, your settings and the end of the last log, to paste into a WinMac issue. Read it before you post it.") {
+                HStack {
+                    Button(copied ? "Copied" : "Copy Report") {
+                        NSPasteboard.general.clearContents(); NSPasteboard.general.setString(model.report(), forType: .string); copied = true
+                    }
+                    Button("Open Issues") { NSWorkspace.shared.open(URL(string: "https://github.com/sahib453/WinMac/issues")!) }
+                }
+            }
+        }
+    }
+}
