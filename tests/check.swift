@@ -204,6 +204,17 @@ import Foundation
         expect(app("v1.1").isUpdate(for: "1.0") && app("v1.10").isUpdate(for: "1.9") && app("v1.1.1").isUpdate(for: "1.1"), "a newer VIceMac is an update")
         expect(!app("v1.1").isUpdate(for: "1.1") && !app("v1.0").isUpdate(for: "1.1") && !app("v2.0", "x.zip").isUpdate(for: "1.1") && !app("v2/../x").isUpdate(for: "1.1"), "the same, an older, an empty or an odd one is not")
 
+        var capped = Options(); capped.frameLimit = 60
+        expect(capped.switches(fsrInstalled: false)["WINMAC_FRAME_RATE"] == "60" && Options().switches(fsrInstalled: false)["WINMAC_FRAME_RATE"] == nil, "a higher frame rate limit reaches the game, and 30 leaves it alone")
+
+        let menu = "[picture]\n; frame_rate = 90\nframe_rate = 30 ; note\nhdr = on\n"
+        expect(Model.menuLimit(in: menu) == 30 && Model.menuLimit(in: "frame_rate = default\n") == nil, "a limit saved in the game’s F10 menu is found")
+        expect(Model.withoutMenuLimit(menu) == "[picture]\n; frame_rate = 90\nframe_rate = default ; note\nhdr = on\n", "taking it out leaves the rest alone")
+
+        expect(Options().frameGeneration && Preset.balanced.applied(to: Options()).same(as: Options()) && !Preset.battery.applied(to: Options()).frameGeneration, "frame generation starts on, and off on battery")
+        var off = Options(); off.frameGeneration = false
+        expect(try JSONDecoder().decode(Options.self, from: JSONEncoder().encode(off)) == off, "someone who turned it off keeps it off")
+
         // Profiles
         var mine = Options(); mine.game = "/mine"; mine.vibration = false; mine.hdr = true; mine.lampFix = true; mine.extra = ["WINMAC_A": "1"]
         let smooth = Preset.smooth.applied(to: mine)

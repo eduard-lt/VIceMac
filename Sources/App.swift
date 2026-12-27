@@ -242,6 +242,9 @@ struct Switch: View {
 struct PicturePage: View {
     @EnvironmentObject var model: Model
     @EnvironmentObject var installer: Installer
+    private func note(_ text: String) -> some View {
+        Label { Text(text).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.orange) }
+    }
     var body: some View {
         Scroller(title: "Picture") {
             ProfilesPanel()
@@ -269,11 +272,20 @@ struct PicturePage: View {
                 }
                 fsr
                 Switch(title: "Fill the MacBook screen", detail: "Uses a 16:10 picture, so there are no black bars.", on: $model.options.fillScreen)
-                Row(title: "Frame rate limit", detail: "The game stops at 30. A higher limit is smoother if your Mac keeps up, and makes it work harder.") {
+                Row(title: "Frame rate limit", detail: "The most frames the game may make. It doesn’t speed the game up: go above 30 only if your Mac already holds a steady 30.") {
                     Picker("Frame rate limit", selection: $model.options.frameLimit) { ForEach([30, 40, 60], id: \.self) { Text("\($0)").tag($0) } }
                         .pickerStyle(.segmented).labelsHidden().fixedSize()
                 }
-                Switch(title: "Frame generation", detail: "Shows made-up frames in between, for smoother motion. Can leave ghosts behind cars and around wires.", on: $model.options.frameGeneration)
+                if let old = installer.installed.winmac, Release.newer("0.1.12", than: old) {
+                    note("WinMac \(old) doesn’t know this limit, so the game stays at 30. Update WinMac in Setup.")
+                } else if let saved = model.menuLimit, saved != model.options.frameLimit {
+                    HStack {
+                        note("The game’s F10 menu has \(saved) saved, and that wins.")
+                        Spacer()
+                        Button("Use \(model.options.frameLimit) Instead") { model.clearMenuLimit() }.disabled(model.running)
+                    }
+                }
+                Switch(title: "Frame generation", detail: "Shows a made-up frame between every two, so 30 looks closer to 60. Can leave ghosts behind cars and around wires. Needs macOS 26.", on: $model.options.frameGeneration)
                 Switch(title: "HDR", detail: "Brighter highlights on the XDR display. Turn it off if the sky feels too bright.", on: $model.options.hdr)
                 Row(title: "Object detail distance", detail: "How far away buildings and trees keep their detail. More costs speed.") {
                     Picker("Object detail distance", selection: $model.options.viewDistance) {

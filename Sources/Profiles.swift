@@ -31,7 +31,7 @@ enum Preset: String, CaseIterable, Identifiable {
     func applied(to now: Options, memoryGB: Int = Int(ProcessInfo.processInfo.physicalMemory >> 30)) -> Options {
         var o = now
         o.console = .seriesS; o.lighting = .rays; o.resolution = nil; o.sharpness = .sharp
-        o.frameLimit = 30; o.frameGeneration = false; o.viewDistance = 0.7; o.fsr4 = true
+        o.frameLimit = 30; o.frameGeneration = self != .battery; o.viewDistance = 0.7; o.fsr4 = true
         switch self {
         case .balanced: break
         case .smooth: o.lighting = .fill; o.sharpness = .fast; o.frameLimit = 60

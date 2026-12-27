@@ -100,7 +100,8 @@ struct Options: Codable, Equatable {
     var resolution: Resolution?
     /// The game's own limit is 30.
     var frameLimit = 30
-    var frameGeneration = false
+    /// WinMac leaves it out by itself where macOS or the Mac doesn’t have it.
+    var frameGeneration = true
     var motionBlur = true
     var hdr = false
     var fsr4 = true
@@ -345,8 +346,32 @@ final class Model: ObservableObject {
     }
     func update(_ p: Profile) { if let i = profiles.firstIndex(where: { $0.id == p.id }) { profiles[i].options = options } }
 
+    /// The limit saved in the game's own F10 menu, which wins over this app's. Nil when it is left at default.
+    @Published var menuLimit: Int?
+    nonisolated static let limitLine = #"(?m)^([ \t]*frame_rate[ \t]*=[ \t]*)([0-9]+)"#
+    nonisolated static func menuLimit(in text: String) -> Int? {
+        text.range(of: limitLine, options: .regularExpression).flatMap { Int(text[$0].drop { $0 != "=" }.dropFirst().trimmingCharacters(in: .whitespaces)) }
+    }
+    nonisolated static func withoutMenuLimit(_ text: String) -> String { text.replacingOccurrences(of: limitLine, with: "$1default", options: .regularExpression) }
+
+    private var menuFile: URL? {
+        func date(_ u: URL) -> Date { (try? u.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast }
+        return ((try? FileManager.default.contentsOfDirectory(at: Paths.saves, includingPropertiesForKeys: nil)) ?? [])
+            .filter { $0.lastPathComponent.range(of: "^[0-9A-Fa-f]{8}$", options: .regularExpression) != nil }
+            .map { $0.appendingPathComponent("settings.ini") }.filter { FileManager.default.fileExists(atPath: $0.path) }.max { date($0) < date($1) }
+    }
+
+    func clearMenuLimit() {
+        guard !running, !Self.gameRunning() else { message = "Close the game first."; return }
+        guard let file = menuFile else { return }
+        do { try Self.withoutMenuLimit(String(contentsOf: file, encoding: .utf8)).write(to: file, atomically: true, encoding: .utf8) }
+        catch { message = "The limit in the game’s menu couldn’t be changed: \(error.localizedDescription)" }
+        refresh()
+    }
+
     func refresh() {
         let fm = FileManager.default
+        menuLimit = menuFile.flatMap { try? String(contentsOf: $0, encoding: .utf8) }.flatMap(Self.menuLimit)
         let found = (try? fm.contentsOfDirectory(at: Paths.backups, includingPropertiesForKeys: [.creationDateKey])) ?? []
         backups = found.compactMap { url in Self.stamp.date(from: String(url.lastPathComponent.prefix(15))).map { Backup(url: url, date: $0) } }
             .sorted { $0.date > $1.date }
