@@ -191,6 +191,10 @@ import Foundation
         var o = Options(); expect(o.switches(fsrInstalled: false)["WINMAC_MODS_DIR"] == nil, "mods start off")
         o.useMods = true; expect(o.switches(fsrInstalled: false)["WINMAC_MODS_DIR"]?.hasPrefix("Z:\\") == true, "and reach WinMac as a Windows path")
 
+        func app(_ tag: String, _ file: String = "VIceMac.zip") -> AppRelease { AppRelease(tag_name: tag, body: nil, assets: [.init(name: file, digest: nil)]) }
+        expect(app("v1.1").isUpdate(for: "1.0") && app("v1.10").isUpdate(for: "1.9") && app("v1.1.1").isUpdate(for: "1.1"), "a newer VIceMac is an update")
+        expect(!app("v1.1").isUpdate(for: "1.1") && !app("v1.0").isUpdate(for: "1.1") && !app("v2.0", "x.zip").isUpdate(for: "1.1") && !app("v2/../x").isUpdate(for: "1.1"), "the same, an older, an empty or an odd one is not")
+
         // Profiles
         var mine = Options(); mine.game = "/mine"; mine.vibration = false; mine.hdr = true; mine.lampFix = true; mine.extra = ["WINMAC_A": "1"]
         let smooth = Preset.smooth.applied(to: mine)

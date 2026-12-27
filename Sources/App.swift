@@ -26,6 +26,7 @@ struct VIceMacApp: App {
         .defaultSize(width: 1120, height: 720)
         .commands {
             CommandGroup(after: .appInfo) {
+                Button("Check for VIceMac Updates…") { installer.checkApp(manual: true) }.disabled(installer.checkingApp)
                 Button("Check for WinMac Updates…") { installer.check(manual: true) }.disabled(installer.busy)
                 Button("Open WinMac Settings") { NSWorkspace.shared.open(Paths.winmac.appendingPathComponent("WinMac.app")) }
             }
@@ -57,7 +58,7 @@ struct Root: View {
                             .padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
                             .background(page == p ? Theme.well : .clear, in: RoundedRectangle(cornerRadius: 9))
                             .overlay(alignment: .trailing) {
-                                if p == .setup, installer.available != nil { Circle().fill(Theme.pink).frame(width: 8).padding(.trailing, 12).accessibilityLabel("Update available") }
+                                if p == .setup, installer.available != nil || installer.newApp != nil { Circle().fill(Theme.pink).frame(width: 8).padding(.trailing, 12).accessibilityLabel("Update available") }
                             }
                             .contentShape(Rectangle())
                     }.buttonStyle(.plain).accessibilityAddTraits(page == p ? .isSelected : [])
@@ -89,9 +90,10 @@ struct Root: View {
             // A Mac that can't play yet starts where that gets fixed.
             if model.problem != nil, Paths.env["VICEMAC_PAGE"] == nil { page = .setup }
             await installer.look()
-            if model.options.autoUpdateCheck { installer.check() }
+            if model.options.autoUpdateCheck { installer.check(); installer.checkApp() }
         }
         .onChange(of: model.options.game) { model.restoreIcon() }
+        .onChange(of: installer.appResult) { if installer.appResult != nil { page = .setup } }
         .onChange(of: installer.checkResult) { if installer.checkResult != nil { page = .setup } }
         .sheet(isPresented: $model.showCrash) { if let crash = model.crash { CrashSheet(crash: crash).preferredColorScheme(.dark).tint(Theme.pink) } }
         .alert("VIceMac", isPresented: Binding(get: { model.message != nil }, set: { if !$0 { model.message = nil } })) {
@@ -171,6 +173,7 @@ struct PlayPage: View {
                     chip("gamecontroller.fill", pads.list.first(where: \.sony)?.name ?? pads.list.first?.name ?? "No controller", .controller)
                     if model.options.useExtra, !model.options.extra.isEmpty { chip("slider.horizontal.3", "\(model.options.extra.count) advanced", .advanced) }
                     if model.options.useMods { chip(Page.mods.symbol, "Mods on", .mods) }
+                    if let new = installer.newApp { chip("arrow.down.circle.fill", "VIceMac \(new.version) is out", .setup) }
                     if let new = installer.available { chip("arrow.down.circle.fill", "WinMac \(new.version) is out", .setup) }
                     Spacer()
                 }

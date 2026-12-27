@@ -48,6 +48,30 @@ struct Release: Decodable, Equatable {
     }
 }
 
+/// A release of VIceMac itself. The player downloads it from its page.
+struct AppRelease: Decodable, Equatable {
+    let tag_name: String
+    let body: String?
+    let assets: [Release.Asset]
+
+    static let own = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+    var version: String { String(tag_name.dropFirst()) }
+    var page: URL { URL(string: "https://github.com/eduard-lt/VIceMac/releases/tag/\(tag_name)")! }
+    /// Only with a plain version and the app attached.
+    func isUpdate(for own: String) -> Bool {
+        tag_name.range(of: #"^v[0-9]+([.][0-9]+){1,2}$"#, options: .regularExpression) != nil && assets.contains { $0.name == "VIceMac.zip" } && Release.newer(version, than: own)
+    }
+
+    /// GitHub's "latest" leaves out drafts and previews.
+    static func latest() async throws -> AppRelease {
+        let request = URLRequest(url: URL(string: "https://api.github.com/repos/eduard-lt/VIceMac/releases/latest")!,
+                                 cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw Problem("GitHub didn’t answer. Try again later.") }
+        return try JSONDecoder().decode(AppRelease.self, from: data)
+    }
+}
+
 struct Problem: LocalizedError {
     let errorDescription: String?
     init(_ text: String) { errorDescription = text }
@@ -120,6 +144,9 @@ final class Installer: ObservableObject {
     @Published var available: Release?
     @Published var checking = false
     @Published var checkResult: String?
+    @Published var newApp: AppRelease?
+    @Published var appResult: String?
+    @Published var checkingApp = false
     private var task: Task<Void, Never>?
 
     static let log = Paths.home.appendingPathComponent("Library/Logs/VIceMac/setup.log")
@@ -155,6 +182,19 @@ final class Installer: ObservableObject {
             self.available = nil
             try await self.installMissing()
             if output.contains("FSR 4 bridge was not rebuilt") { model.installFSR() }
+        }
+    }
+
+    func checkApp(manual: Bool = false) {
+        guard !checkingApp, let own = AppRelease.own else { return }
+        checkingApp = true; appResult = nil
+        Task {
+            defer { checkingApp = false }
+            do {
+                let release = try await AppRelease.latest()
+                newApp = release.isUpdate(for: own) ? release : nil
+                if manual { appResult = newApp.map { "VIceMac \($0.version) is out." } ?? "VIceMac \(own) is the newest version." }
+            } catch { if manual { appResult = error.localizedDescription } }
         }
     }
 

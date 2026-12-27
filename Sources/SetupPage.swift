@@ -14,10 +14,11 @@ struct SetupPage: View {
 
     var body: some View {
         Scroller(title: ready ? "Setup" : "Set up your Mac") {
+            if let new = installer.newApp { newApp(new) }
             if let new = installer.available, !installer.busy, ready { update(new) }
             main
             if installer.looked { parts; StoragePanel() }
-            if has.winmac != nil { updates }
+            updates
             icon
             help
         }
@@ -132,13 +133,26 @@ struct SetupPage: View {
         }
     }
 
+    private func newApp(_ new: AppRelease) -> some View {
+        Panel {
+            Row(title: "VIceMac \(new.version) is out", detail: "You have \(AppRelease.own ?? "an older version"). Download it, quit VIceMac and replace the old one in Applications. Your settings and saves stay.") {
+                Button("Open Download Page") { NSWorkspace.shared.open(new.page) }.controlSize(.large)
+            }
+        }
+    }
+
     private var updates: some View {
         Panel {
             Text("Updates").font(.headline)
-            Row(title: "WinMac \(has.winmac ?? "")", detail: installer.checkResult ?? "Looks for a newer version on GitHub.") {
-                if installer.checking { ProgressView().controlSize(.small) } else { Button("Check Now") { installer.check(manual: true) }.disabled(installer.busy) }
+            if let own = AppRelease.own {
+                Row(title: "VIceMac \(own)", detail: installer.appResult ?? "Looks for a newer version on GitHub.") {
+                    if installer.checkingApp { ProgressView().controlSize(.small) } else { Button("Check Now") { installer.checkApp(manual: true) } }
+                }
             }
-            Switch(title: "Check when VIceMac opens", detail: "Tells you about a new version. It never installs one by itself.", on: $model.options.autoUpdateCheck)
+            if has.winmac != nil { Row(title: "WinMac \(has.winmac ?? "")", detail: installer.checkResult ?? "Looks for a newer version on GitHub.") {
+                if installer.checking { ProgressView().controlSize(.small) } else { Button("Check Now") { installer.check(manual: true) }.disabled(installer.busy) }
+            } }
+            Switch(title: "Check when VIceMac opens", detail: "Tells you about new versions of VIceMac and WinMac. It never installs one by itself.", on: $model.options.autoUpdateCheck)
         }
     }
 

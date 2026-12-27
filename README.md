@@ -23,7 +23,7 @@ Free. Apple silicon, macOS 15 or later. [All releases](https://github.com/eduard
 
 ## What it does
 
-**Sets everything up.** Rosetta 2, WinMac and its engine are installed for you. When a new WinMac comes out, VIceMac shows what changed, backs up your saves and updates it when you click.
+**Sets everything up.** Rosetta 2, WinMac and its engine are installed for you. When a new WinMac comes out, VIceMac shows what changed, backs up your saves and updates it when you click. It also tells you when there's a new VIceMac.
 
 **Makes the picture yours.** Switch between Balanced, Smooth, Best looking and On battery, or save your own profile. Choose Series S or Series X graphics, resolution, sharpness, ray tracing, FSR 4, frame generation, HDR and a frame rate limit.
 
