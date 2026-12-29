@@ -278,7 +278,7 @@ import Foundation
         expect(florida("v1.2.1", body: "none").checksum == nil && florida("v1.2.1", body: sum + " " + String(repeating: "cd", count: 32)).checksum == nil, "no checksum, or two, is not a checksum")
         expect(florida("v1.2.1", body: nil, url: "https://example.com/x.dmg").image == nil && florida("v1.2.1", body: nil, pre: true).image == nil && florida("v1;x", body: nil).image == nil, "other addresses, previews and odd tags are refused")
         expect(FloridaSaves.dataFolder(in: "[mods]\ndata_dir = '/no'\n[paths]\n# data_dir = '/no'\ndata_dir = \"/my data\" # x\n") == "/my data" && FloridaSaves.dataFolder(in: "[paths]\ngame_dir = '/g'\n") == nil, "a moved data folder is found")
-        let fm = FileManager.default, box = fm.temporaryDirectory.appendingPathComponent("vicemac-check-\(UUID().uuidString)")
+        let box = fm.temporaryDirectory.appendingPathComponent("vicemac-check-\(UUID().uuidString)")
         defer { try? fm.removeItem(at: box) }
         let own = FloridaSaves(support: box.appendingPathComponent("support"), backups: box.appendingPathComponent("backups"))
         let slot = own.data.appendingPathComponent("ABCD1234/saves/slot"), mod = own.data.appendingPathComponent("mods/a.txt")
