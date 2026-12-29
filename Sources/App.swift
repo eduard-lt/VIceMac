@@ -260,6 +260,9 @@ struct PicturePage: View {
                     card(l.symbol, l.title, l.detail, on: model.options.lighting == l) { model.options.lighting = l }
                 }
             }
+            if model.options.lighting == .rays, Lighting.standard() == .fill {
+                note("WinMac advises Simple on this Mac. Ray tracing costs many frames here.")
+            }
             Panel {
                 Row(title: "Resolution", detail: resolutionHint) {
                     Picker("Resolution", selection: Binding(get: { model.options.picture }, set: { model.options.resolution = $0 })) {

@@ -33,6 +33,20 @@ enum Lighting: String, Codable, CaseIterable, Identifiable {
                       : "Skips ray tracing. Lighter on the Mac, but skies can glare and nights look flat."
     }
     var symbol: String { self == .rays ? "sun.haze.fill" : "bolt.fill" }
+
+    /// Where a new player starts. As WinMac advises: rays from M5 on, and only with more than 16 GB. An unknown chip starts without.
+    static func standard(chip: String = macChip, memoryGB: Int = Options.macMemoryGB) -> Lighting {
+        let words = chip.split(separator: " ")
+        guard words.count > 1, words[0] == "Apple", words[1].first == "M", let generation = Int(words[1].dropFirst()) else { return .fill }
+        return generation >= 5 && !Options.smallMemory(memoryGB) ? .rays : .fill
+    }
+    /// Such as "Apple M3 Pro".
+    static let macChip: String = {
+        var size = 0
+        guard sysctlbyname("machdep.cpu.brand_string", nil, &size, nil, 0) == 0, size > 0 else { return "" }
+        var text = [CChar](repeating: 0, count: size)
+        return sysctlbyname("machdep.cpu.brand_string", &text, &size, nil, 0) == 0 ? String(cString: text) : ""
+    }()
 }
 
 /// Which console's version of the game runs.
@@ -91,7 +105,7 @@ enum AppIcon: String, Codable, CaseIterable, Identifiable {
 struct Options: Codable, Equatable {
     var icon = AppIcon.launcher
     var console = Console.seriesS
-    var lighting = Lighting.rays
+    var lighting = Lighting.standard()
     /// Raised when defaults change in a way older saved settings should pick up once.
     var revision = 2
     var sharpness = Sharpness.sharp

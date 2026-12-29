@@ -229,6 +229,12 @@ import Foundation
         expect(Preset.best.applied(to: mine, memoryGB: 48).console == .seriesX && Preset.best.applied(to: mine, memoryGB: 24).console == .seriesS, "Best looking fits the Mac's memory")
         expect(Options().same(as: Preset.balanced.applied(to: Options())), "a fresh start is Balanced")
         expect(Set(Preset.allCases.map { $0.applied(to: mine).switches(fsrInstalled: true) }).count == 4, "the presets differ")
+        func light(_ chip: String, _ gb: Int) -> Lighting { Preset.balanced.applied(to: mine, memoryGB: gb, chip: chip).lighting }
+        expect(["Apple M1", "Apple M2 Ultra", "Apple M3 Pro", "Apple M4 Max", "", "VirtualApple"].allSatisfy { light($0, 64) == .fill } && light("Apple M5", 16) == .fill, "M1 to M4, 16 GB and unknown Macs start without ray tracing")
+        expect(light("Apple M5", 24) == .rays && light("Apple M10 Pro", 48) == .rays, "newer ones with more memory start with it")
+        expect(Preset.best.applied(to: mine, memoryGB: 16, chip: "Apple M1").lighting == .rays, "Best looking always has it")
+        var chosen = Options(); chosen.lighting = .rays
+        expect(try JSONDecoder().decode(Options.self, from: JSONEncoder().encode(chosen)).lighting == .rays, "a saved choice stays")
         let kept = try JSONDecoder().decode([Profile].self, from: JSONEncoder().encode([Profile(name: "A", options: smooth)]))[0]
         var other = Options(); other.game = "/other"; other.useMods = true
         let used = kept.applied(to: other)

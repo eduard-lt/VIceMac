@@ -74,7 +74,7 @@ If you'd rather not open a downloaded app, [build it yourself](#build-it-yoursel
 ## Questions
 
 **How well does it run?**
-That depends on your Mac and settings. WinMac does the heavy lifting and is still in development, so expect rough edges. Start with Balanced, then try Smooth if you want more speed.
+That depends on your Mac and settings. WinMac does the heavy lifting and is still in development, so expect rough edges. Start with Balanced, then try Smooth if you want more speed. Ray tracing starts off on M1 to M4 and on Macs with 16 GB, because it costs many frames there. You can turn it on under Picture.
 
 **Why does the first start take so long?**
 WinMac prepares the game's graphics for your Mac. It happens again after some picture changes and updates. **Prepare Graphics** on the Setup page does it ahead of time.
