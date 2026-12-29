@@ -352,6 +352,10 @@ final class Model: ObservableObject {
     @Published var free: Int64?
     @Published var storage: Storage?
     @Published var clearing = false
+    /// Nil unless a benchmark runs.
+    @Published var bench: BenchProgress?
+    @Published var benchRuns: [BenchRun] = []
+    private var benchProcess: Process?
     private var quitting = false
     private var timer: Timer?
     private var startedAt = Date.distantPast
@@ -368,7 +372,7 @@ final class Model: ObservableObject {
         poll()
     }
 
-    var running: Bool { activity != .idle }
+    var running: Bool { activity != .idle || bench != nil }
 
     /// The first thing standing in the way of a start, in words the player can act on.
     var problem: String? {
@@ -494,23 +498,35 @@ final class Model: ObservableObject {
         }
     }
 
+    /// Whether the game may start now. Says why when it can't.
+    private func canStart() -> Bool {
+        guard !running else { return false }
+        if clearing { message = "The prepared graphics are being removed. Try again in a moment."; return false }
+        if let problem { message = problem; return false }
+        if Self.gameRunning() { message = "The game is already open."; poll(); return false }
+        if Florida.running() { message = "Close Florida Driving Sim first. Two copies of the game don’t fit on one Mac."; return false }
+        return true
+    }
+
+    /// The surroundings of WinMac's scripts, with the player's settings in them.
+    private func environment() -> [String: String] {
+        var env = Paths.env.filter { !$0.key.hasPrefix("WINMAC_") && !$0.key.hasPrefix("RAYS") && !$0.key.hasPrefix("VICEMAC_") }
+        env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+        env["WINMAC_METAL_HITCH_MS"] = "100"
+        env.merge(options.switches(fsrInstalled: fsrInstalled)) { $1 }
+        return env
+    }
+
     /// Starts the game. With `prepareOnly` WinMac translates the game's shaders and stops there, so the first real start is quick.
     func play(prepareOnly: Bool = false) {
-        guard !running else { return }
-        if clearing { message = "The prepared graphics are being removed. Try again in a moment."; return }
-        if let problem { message = problem; return }
-        if Self.gameRunning() { message = "The game is already open."; poll(); return }
-        if Florida.running() { message = "Close Florida Driving Sim first. Two copies of the game don’t fit on one Mac."; return }
+        guard canStart() else { return }
         if !prepareOnly, options.autoBackup, lastSave != nil, !backUp(automatic: true) { return }
         if options.useMods, WorldMod.ready() { try? WorldMod.place(world) }
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/bash")
         p.arguments = [Paths.winmac.appendingPathComponent("tools/macos/repro-native.sh").path, options.executable.path]
         p.currentDirectoryURL = Paths.winmac
-        var env = Paths.env.filter { !$0.key.hasPrefix("WINMAC_") && !$0.key.hasPrefix("RAYS") && !$0.key.hasPrefix("VICEMAC_") }
-        env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-        env["WINMAC_METAL_HITCH_MS"] = "100"
-        env.merge(options.switches(fsrInstalled: fsrInstalled)) { $1 }
+        var env = environment()
         if prepareOnly { env["WINMAC_PREWARM"] = "only" }
         p.environment = env
         do {
@@ -566,6 +582,64 @@ final class Model: ObservableObject {
         Task.detached { _ = Self.shell(wine, ["-k"], env: ["WINEPREFIX": prefix]) }
     }
 
+    // MARK: Benchmark
+
+    /// Has WinMac's own script play a route with the current settings and score it.
+    func benchmark(_ scene: BenchScene) {
+        guard canStart() else { return }
+        guard lastSave != nil else { message = "The benchmark needs a save. Play until you can move around freely, save, then try again."; return }
+        let script = Paths.winmac.appendingPathComponent("tools/macos/benchmark.py")
+        guard (try? String(contentsOf: script, encoding: .utf8))?.contains("winmac-scene") == true else { message = "This WinMac can’t run benchmarks yet. Update it on the Setup page."; return }
+        bench = BenchProgress()
+        let name = profileName.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(80), about = options.summary(fsrInstalled: fsrInstalled)
+        var env = options.benchmark(environment()); env["PYTHONDONTWRITEBYTECODE"] = "1"
+        let game = options.executable.path
+        Task {
+            let awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleDisplaySleepDisabled], reason: "Benchmark")
+            defer { ProcessInfo.processInfo.endActivity(awake); benchProcess = nil; bench = nil; benchRuns = BenchRun.all() }
+            do {
+                // Python comes with Apple's command line tools. Without them macOS would offer to install them mid-run.
+                guard await Task.detached(operation: { Self.shell("/usr/bin/xcode-select", ["-p"]).status == 0 }).value else {
+                    message = "The benchmark needs Apple’s command line tools. Run xcode-select --install in Terminal, then try again."; return
+                }
+                let file = try await scene.fetch()
+                guard bench?.stopping == false else { return }
+                // Into a file, not a pipe: if VIceMac quits, the script carries on and still cleans up after itself.
+                let log = Paths.log.deletingLastPathComponent().appendingPathComponent("vicemac-benchmark.log")
+                try FileManager.default.createDirectory(at: log.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try Data().write(to: log)
+                let out = try FileHandle(forWritingTo: log), p = Process()
+                p.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+                p.arguments = [script.path, "scene", file.path, "--exe", game, "--from-env", "--timeout", "3600", "--name=\(name)", "--comment=\(about)"]
+                p.currentDirectoryURL = Paths.winmac; p.environment = env
+                p.standardOutput = out; p.standardError = out; p.standardInput = FileHandle.nullDevice
+                try p.run()
+                try? out.close()
+                benchProcess = p
+                func said() -> String { (try? String(contentsOf: log, encoding: .utf8)) ?? "" }
+                while p.isRunning {
+                    var now = bench; now?.read(said())
+                    if now != bench { bench = now }
+                    try? await Task.sleep(for: .milliseconds(500))
+                }
+                guard p.terminationStatus != 0, bench?.stopping == false else { return }
+                let why = said().split(separator: "\n").last.map { $0.replacingOccurrences(of: "Unscored benchmark: ", with: "") } ?? "It stopped without a reason."
+                message = "The benchmark has no score.\n\n\(why)"
+            } catch { message = "The benchmark couldn’t start: \(error.localizedDescription)" }
+        }
+    }
+
+    /// The script closes the game and removes the unfinished run.
+    func stopBenchmark() {
+        bench?.stopping = true; bench?.text = "Stopping"; bench?.part = nil
+        benchProcess?.terminate()
+    }
+
+    func remove(_ run: BenchRun) {
+        do { try FileManager.default.trashItem(at: run.url, resultingItemURL: nil) } catch { message = "The run couldn’t be moved to the Trash: \(error.localizedDescription)" }
+        benchRuns = BenchRun.all()
+    }
+
     private func poll() {
         Task.detached { [weak self] in
             let open = Self.gameRunning(), free = Storage.free()
@@ -584,6 +658,8 @@ final class Model: ObservableObject {
     }
 
     private func update(open: Bool) {
+        // A benchmark has its own log.
+        guard bench == nil else { return }
         guard open else {
             // Give the script time to reach the game before calling it closed.
             if running, Date().timeIntervalSince(startedAt) > 20 { activity = .idle; refresh() }

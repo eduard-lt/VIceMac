@@ -5,5 +5,5 @@ cd "$(dirname "$0")/.."
 pinned=/Applications/Xcode-26.1.1.app/Contents/Developer
 if [ -z "${DEVELOPER_DIR:-}" ] && [ -d "$pinned" ]; then export DEVELOPER_DIR=$pinned; fi
 bin=$(mktemp -d); trap 'rm -rf "$bin"' EXIT
-swiftc -swift-version 5 -parse-as-library -target arm64-apple-macosx15.0 Sources/Model.swift Sources/Installer.swift Sources/Knobs.swift Sources/Keys.swift Sources/Mods.swift Sources/World.swift Sources/SwitchPad.swift Sources/PadPlugin.swift Sources/SaveImport.swift Sources/Profiles.swift Sources/Crash.swift Sources/Storage.swift Sources/Florida.swift tests/check.swift -o "$bin/check"
+swiftc -swift-version 5 -parse-as-library -target arm64-apple-macosx15.0 Sources/Model.swift Sources/Installer.swift Sources/Knobs.swift Sources/Keys.swift Sources/Mods.swift Sources/World.swift Sources/SwitchPad.swift Sources/PadPlugin.swift Sources/SaveImport.swift Sources/Profiles.swift Sources/Crash.swift Sources/Storage.swift Sources/Florida.swift Sources/Benchmark.swift tests/check.swift -o "$bin/check"
 "$bin/check" "$@"

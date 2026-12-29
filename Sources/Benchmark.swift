@@ -1,0 +1,134 @@
+import Foundation
+
+/// A route the game drives by itself. WinMac's server lists them, and WinMac's own script plays and scores them.
+struct BenchScene: Decodable, Identifiable, Hashable {
+    let id: String
+    let version: Int
+    let name: String
+    let detail: String?
+    let seconds: Int
+
+    static let server = URL(string: "https://winmac.sahib.win/v1/scenes")!
+    static var folder: URL { Paths.support.appendingPathComponent("Scenes") }
+
+    /// The name becomes a file name, so odd ones are left out.
+    var usable: Bool { id.range(of: #"\A[a-z0-9][a-z0-9-]{0,39}\z"#, options: .regularExpression) != nil && version > 0 }
+    var file: URL { Self.folder.appendingPathComponent("\(id)-v\(version).json") }
+
+    private struct List: Decodable { let scenes: [BenchScene] }
+    private struct Download: Decodable { let id: String, version: Int, scene: String, signature: String }
+
+    static func read(_ data: Data) throws -> [BenchScene] { try JSONDecoder().decode(List.self, from: data).scenes.filter(\.usable) }
+    static func list() async throws -> [BenchScene] { try read(await get(server)) }
+
+    /// Downloads the route unless it is here. WinMac's script checks the signature before every run.
+    func fetch() async throws -> URL {
+        let fm = FileManager.default, signature = file.appendingPathExtension("sig")
+        if fm.fileExists(atPath: file.path), fm.fileExists(atPath: signature.path) { return file }
+        let got = try JSONDecoder().decode(Download.self, from: await Self.get(Self.server.appendingPathComponent(id)))
+        guard got.id == id, got.version == version else { throw Problem("This route was just updated. Open the page again.") }
+        try fm.createDirectory(at: Self.folder, withIntermediateDirectories: true)
+        try Data(got.signature.utf8).write(to: signature, options: .atomic)
+        try Data(got.scene.utf8).write(to: file, options: .atomic)
+        return file
+    }
+
+    private static func get(_ url: URL) async throws -> Data {
+        let (data, response) = try await URLSession.shared.data(for: URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15))
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw Problem("WinMac’s server didn’t answer. Try again later.") }
+        return data
+    }
+
+    struct Problem: LocalizedError {
+        let errorDescription: String?
+        init(_ text: String) { errorDescription = text }
+    }
+}
+
+/// What WinMac's script wrote about one run. Runs made in WinMac's own app are in the same folder and count too.
+struct BenchRun: Identifiable, Equatable {
+    struct Result: Decodable, Equatable {
+        struct Scene: Decodable, Equatable { let id: String; let version: Int?; let name: String? }
+        struct Windows: Decodable, Equatable { let p99_ms_median: Double?; let hitches: Int? }
+        let name: String?, comment: String?, utc: String?, app_version: String?
+        let valid: Bool?, comparable: Bool?
+        let reasons: [String]?
+        let fps: Double?
+        let scene: Scene?
+        let windows: Windows?
+        let series: [[Double]]?
+    }
+    let url: URL
+    let result: Result
+    var id: String { url.path }
+
+    static var folder: URL { Paths.support.appendingPathComponent("Benchmarks") }
+
+    var title: String { result.name ?? "Run" }
+    var date: Date? { result.utc.flatMap { ISO8601DateFormatter().date(from: $0) } }
+    /// Nil when the run was disturbed or stopped early.
+    var fps: Double? { result.valid == true ? result.fps.flatMap { $0 > 0 ? $0 : nil } : nil }
+    /// 99 of 100 frames come at least this fast, in the middle one of the five-second stretches.
+    var low: Double? { result.windows?.p99_ms_median.flatMap { $0 > 0 ? 1000 / $0 : nil } }
+    /// Seconds into the route, and the speed over the five seconds before.
+    var points: [(time: Double, fps: Double)] { (result.series ?? []).compactMap { $0.count == 2 ? ($0[0], $0[1]) : nil } }
+
+    /// Newest first.
+    static func all(in folder: URL = folder) -> [BenchRun] {
+        func inside(_ url: URL) -> [URL] { (try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? [] }
+        return inside(folder).flatMap { inside($0.appendingPathComponent("runs")) }.compactMap { run in
+            (try? Data(contentsOf: run.appendingPathComponent("result.json"))).flatMap { try? JSONDecoder().decode(Result.self, from: $0) }.map { BenchRun(url: run, result: $0) }
+        }.sorted { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }
+    }
+
+    /// WinMac measured that two equal runs differ by about this much.
+    static let noise = 1.5
+    static func compare(_ a: BenchRun, _ b: BenchRun) -> String {
+        guard let x = a.fps, let y = b.fps, a.result.comparable == true, b.result.comparable == true else { return "One of these runs was disturbed, so they can’t be compared." }
+        guard a.result.scene?.id == b.result.scene?.id, a.result.scene?.version == b.result.scene?.version else { return "These runs took different routes, so they can’t be compared." }
+        let gap = abs(x - y)
+        if gap < noise { return String(format: "Too close to call. The gap is %.1f fps, and two equal runs can differ by %.1f.", gap, noise) }
+        let (fast, slow) = x > y ? (a, b) : (b, a)
+        let percent = Int((gap / min(x, y) * 100).rounded())
+        let names = fast.title == slow.title ? "The \(x > y ? "first" : "second") run" : "“\(fast.title)”"
+        return names + String(format: " is %.1f fps faster, about ", gap) + "\(percent)%."
+    }
+}
+
+/// How far a run is, read from what WinMac's script prints.
+struct BenchProgress: Equatable {
+    var text = "Copying your saves. The originals aren’t touched"
+    var part: Double?
+    var stopping = false
+
+    mutating func read(_ output: String) {
+        guard !stopping else { return }
+        for line in output.split(separator: "\n") {
+            let words = line.split(separator: " ")
+            if line == "PHASE preparing" { text = "Getting ready. Preparing graphics can take several minutes" }
+            else if line == "PHASE loading" { text = "Loading your save. Leave the keyboard and mouse alone" }
+            else if line == "PHASE measuring" { text = "Measuring" }
+            else if words.count == 3, words[0] == "PROGRESS", let now = Double(words[1]), let all = Double(words[2]), all > 0 {
+                text = "Measuring, \(Int(now)) of \(Int(all)) seconds"; part = min(1, now / all)
+            }
+        }
+    }
+}
+
+extension Options {
+    /// The settings that matter most for speed, kept with a run.
+    func summary(fsrInstalled: Bool) -> String {
+        [console.title, picture.title, "\(Int((sharpness.share * 100).rounded()))% sharpness", lighting == .rays ? "ray tracing" : "simple lighting",
+         fsr4 && fsrInstalled ? "FSR 4" : "MetalFX", frameGeneration ? "frame generation" : nil,
+         useExtra && !extra.isEmpty ? "\(extra.count) advanced" : nil].compactMap { $0 }.joined(separator: ", ")
+    }
+
+    /// What a run gets on top of the usual switches. Mods stay out: they can hold the weather and the clock, which the route sets itself.
+    func benchmark(_ env: [String: String]) -> [String: String] {
+        var e = env
+        e["WINMAC_MODS_DIR"] = nil
+        e["WINMAC_BENCHMARK_DIR"] = BenchRun.folder.path
+        if e["WINMAC_DATA_DIR"] == nil { e["WINMAC_DATA_DIR"] = Paths.saves.path }
+        return e
+    }
+}

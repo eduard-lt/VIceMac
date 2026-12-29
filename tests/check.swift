@@ -384,6 +384,29 @@ import Foundation
         try Storage.clear(everything: true, in: cache)
         expect(try fm.contentsOfDirectory(atPath: cache.path).isEmpty, "a fresh start leaves nothing prepared")
 
+        // Benchmark
+        let listed = try BenchScene.read(Data(#"{"scenes":[{"id":"rush-short","version":1,"name":"Rush","seconds":60,"bytes":9},{"id":"../x","version":1,"name":"Bad","seconds":60}]}"#.utf8))
+        expect(listed.map(\.id) == ["rush-short"], "a route with an unsafe name is left out")
+        let benches = FileManager.default.temporaryDirectory.appendingPathComponent("vicemac-bench-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: benches) }
+        func bench(_ folder: String, _ fps: Double, scene: Int = 1, valid: Bool = true, minute: Int = 0) throws {
+            let at = benches.appendingPathComponent("rush-short/runs/\(folder)")
+            try FileManager.default.createDirectory(at: at, withIntermediateDirectories: true)
+            try Data(#"{"name":"\#(folder)","utc":"2026-12-29T10:0\#(minute):00+00:00","valid":\#(valid),"comparable":\#(valid),"fps":\#(fps),"scene":{"id":"rush-short","version":\#(scene)},"windows":{"p99_ms_median":50.0,"hitches":2},"series":[[5.0,29.5],[10.0,31]]}"#.utf8).write(to: at.appendingPathComponent("result.json"))
+        }
+        try bench("a", 30); try bench("b", 33, minute: 1); try bench("c", 31, minute: 2); try bench("d", 40, scene: 2, minute: 3); try bench("e", 40, valid: false, minute: 4)
+        try FileManager.default.createDirectory(at: benches.appendingPathComponent("rush-short/runs/unfinished"), withIntermediateDirectories: true)
+        let runs = BenchRun.all(in: benches), byName = Dictionary(uniqueKeysWithValues: runs.map { ($0.title, $0) })
+        expect(runs.map(\.title) == ["e", "d", "c", "b", "a"], "finished runs are listed, newest first")
+        expect(byName["a"]!.low == 20 && byName["a"]!.points.count == 2 && byName["e"]!.fps == nil, "a run gives its 1% low and graph, and a disturbed one no score")
+        expect(BenchRun.compare(byName["a"]!, byName["b"]!) == "“b” is 3.0 fps faster, about 10%.", "the faster run is named")
+        expect(BenchRun.compare(byName["a"]!, byName["c"]!).hasPrefix("Too close"), "a small gap isn’t called a difference")
+        expect(BenchRun.compare(byName["a"]!, byName["d"]!).contains("different routes") && BenchRun.compare(byName["a"]!, byName["e"]!).contains("disturbed"), "other routes and disturbed runs aren’t compared")
+        var progress = BenchProgress(); progress.read("PHASE preparing\nPHASE loading\nPHASE measuring\nPROGRESS 15 60\n")
+        expect(progress.part == 0.25 && progress.text == "Measuring, 15 of 60 seconds", "benchmark progress is read")
+        var modded = Options(); modded.useMods = true
+        let given = modded.benchmark(modded.switches(fsrInstalled: true))
+        expect(given["WINMAC_MODS_DIR"] == nil && given["WINMAC_DATA_DIR"] == Paths.saves.path && given["WINMAC_OUTPUT"] != nil, "a benchmark keeps the settings and leaves mods out")
         // Florida Driving Sim
         let digest = String(repeating: "ab", count: 32), base = FloridaRelease.home + "/releases/download/"
         func florida(_ tag: String, body: String?, url: String? = nil, pre: Bool = false) -> FloridaRelease {

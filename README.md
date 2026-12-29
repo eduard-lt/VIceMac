@@ -31,6 +31,8 @@ Free. Apple silicon, macOS 15 or later. [All releases](https://github.com/eduard
 
 **Lets you play your way.** Change every key and mouse button, bring in a `bindings.ini` from VODKA, and choose which controller buttons the game shows. Play with a Switch 2 Pro Controller, which macOS doesn't support by itself.
 
+**Measures the speed.** The Benchmark page has the game play the same route by itself and gives you the average frame rate, the 1% low and a graph. Compare two runs to see what a setting costs. It uses WinMac's own benchmark and a copy of your saves.
+
 **Looks after your saves.** They are backed up before every start, and you can go back to any backup. Saves from VODKA can be imported.
 
 **Starts fresh when you want.** WinMac leaves the prepared graphics of older versions behind. Clean Up on the Setup page removes those, or all of them if the game got slower after an update. Your saves, settings and mods stay.
@@ -113,6 +115,7 @@ This puts VIceMac in Applications. `bash tests/check.sh` runs the checks, and `b
 - `Sources/Profiles.swift`, `Crash.swift`, `Storage.swift`: profiles, crash help, and the check of the game's files
 - `Sources/Keys.swift`, `Knobs.swift`, `Mods.swift`, `SaveImport.swift`, `Pad.swift`: keys, advanced switches, mods, save import and controllers
 - `Sources/World.swift`: the live weather, time and colours, and the small Lua mod behind them
+- `Sources/Benchmark.swift`: runs WinMac's benchmark script and reads its results
 - `Sources/Florida.swift`, `FloridaPages.swift`: Florida Driving Sim, the other port
 - `Sources/App.swift`, `Panels.swift` and the `*Page.swift` files: the window and its pages
 

@@ -37,12 +37,12 @@ struct VIceMacApp: App {
 }
 
 enum Page: String, CaseIterable, Identifiable {
-    case play = "Play", picture = "Picture", enhanced = "Enhanced", advanced = "Advanced", keyboard = "Keyboard", controller = "Controller", mods = "Mods", saves = "Saves", setup = "Setup"
+    case play = "Play", picture = "Picture", enhanced = "Enhanced", benchmark = "Benchmark", advanced = "Advanced", keyboard = "Keyboard", controller = "Controller", mods = "Mods", saves = "Saves", setup = "Setup"
     var id: String { rawValue }
     /// Florida Driving Sim has its own settings, so only these are left.
     static func pages(for port: Port) -> [Page] { port == .winmac ? allCases : [.play, .saves, .setup] }
     var symbol: String {
-        switch self { case .play: "play.fill"; case .picture: "sparkles.tv"; case .enhanced: "cloud.sun.fill"; case .advanced: "slider.horizontal.3"; case .keyboard: "keyboard.fill"; case .controller: "gamecontroller.fill"; case .mods: "puzzlepiece.extension.fill"; case .saves: "externaldrive.fill"; case .setup: "wrench.and.screwdriver.fill" }
+        switch self { case .play: "play.fill"; case .picture: "sparkles.tv"; case .enhanced: "cloud.sun.fill"; case .benchmark: "gauge.with.dots.needle.67percent"; case .advanced: "slider.horizontal.3"; case .keyboard: "keyboard.fill"; case .controller: "gamecontroller.fill"; case .mods: "puzzlepiece.extension.fill"; case .saves: "externaldrive.fill"; case .setup: "wrench.and.screwdriver.fill" }
     }
 }
 
@@ -91,6 +91,7 @@ struct Root: View {
                 case .play: PlayPage(page: $page)
                 case .picture: PicturePage()
                 case .enhanced: EnhancedPage()
+                case .benchmark: BenchmarkPage()
                 case .advanced: AdvancedPage()
                 case .keyboard: KeyboardPage()
                 case .controller: ControllerPage()
@@ -154,6 +155,7 @@ struct PlayPage: View {
     @State private var confirmQuit = false
 
     var status: (String, String) {
+        if let bench = model.bench { return ("Benchmark running", bench.text + ".") }
         switch model.activity {
         case .idle:
             if let p = model.problem { return ("Not ready yet", p) }
@@ -177,7 +179,9 @@ struct PlayPage: View {
                         Text(status.1).foregroundStyle(Theme.soft).fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer()
-                    if model.running {
+                    if model.bench != nil {
+                        Button("Show Benchmark") { page = .benchmark }.controlSize(.large)
+                    } else if model.running {
                         Button("Force Quit…") { confirmQuit = true }.controlSize(.large)
                             .confirmationDialog("Force the game to quit?", isPresented: $confirmQuit) {
                                 Button("Force Quit", role: .destructive) { model.forceQuit() }
