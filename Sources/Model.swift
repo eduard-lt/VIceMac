@@ -428,6 +428,7 @@ final class Model: ObservableObject {
         guard !running else { return }
         if let problem { message = problem; return }
         if Self.gameRunning() { message = "The game is already open."; poll(); return }
+        if Florida.running() { message = "Close Florida Driving Sim first. Two copies of the game don’t fit on one Mac."; return }
         if !prepareOnly, options.autoBackup, lastSave != nil, !backUp(automatic: true) { return }
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/bash")

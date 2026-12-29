@@ -16,9 +16,10 @@ struct VIceMacApp: App {
     @StateObject private var model = Model()
     @StateObject private var pads = Pads()
     @StateObject private var installer = Installer()
+    @StateObject private var florida = Florida()
     var body: some Scene {
         Window("VIceMac", id: "main") {
-            Root().environmentObject(model).environmentObject(pads).environmentObject(installer)
+            Root().environmentObject(model).environmentObject(pads).environmentObject(installer).environmentObject(florida)
                 .frame(minWidth: 960, minHeight: 640)
                 .preferredColorScheme(.dark).tint(Theme.pink)
         }
@@ -37,20 +38,27 @@ struct VIceMacApp: App {
 enum Page: String, CaseIterable, Identifiable {
     case play = "Play", picture = "Picture", advanced = "Advanced", keyboard = "Keyboard", controller = "Controller", mods = "Mods", saves = "Saves", setup = "Setup"
     var id: String { rawValue }
+    /// Florida Driving Sim has its own settings, so only these are left.
+    static func pages(for port: Port) -> [Page] { port == .winmac ? allCases : [.play, .saves, .setup] }
     var symbol: String {
         switch self { case .play: "play.fill"; case .picture: "sparkles.tv"; case .advanced: "slider.horizontal.3"; case .keyboard: "keyboard.fill"; case .controller: "gamecontroller.fill"; case .mods: "puzzlepiece.extension.fill"; case .saves: "externaldrive.fill"; case .setup: "wrench.and.screwdriver.fill" }
     }
 }
 
 struct Root: View {
+    /// Something new on the Setup page of the port in use.
+    private var news: Bool { installer.newApp != nil || (port == .florida ? florida.available != nil : installer.available != nil) }
     @EnvironmentObject var model: Model
     @EnvironmentObject var installer: Installer
+    @EnvironmentObject var florida: Florida
+    @AppStorage("port") private var port = Port.winmac
     // VICEMAC_PAGE opens a given page, for checking the layout.
     @State private var page = Page(rawValue: Paths.env["VICEMAC_PAGE"] ?? "") ?? .play
     var body: some View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 4) {
-                ForEach(Page.allCases) { p in
+                PortPicker(port: $port).padding(.bottom, 8)
+                ForEach(Page.pages(for: port)) { p in
                     Button { page = p } label: {
                         Label { Text(p.rawValue) } icon: { Image(systemName: p.symbol).frame(width: 22) }
                             .font(.system(size: 14, weight: page == p ? .semibold : .regular))
@@ -58,7 +66,7 @@ struct Root: View {
                             .padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
                             .background(page == p ? Theme.well : .clear, in: RoundedRectangle(cornerRadius: 9))
                             .overlay(alignment: .trailing) {
-                                if p == .setup, installer.available != nil || installer.newApp != nil { Circle().fill(Theme.pink).frame(width: 8).padding(.trailing, 12).accessibilityLabel("Update available") }
+                                if p == .setup, news { Circle().fill(Theme.pink).frame(width: 8).padding(.trailing, 12).accessibilityLabel("Update available") }
                             }
                             .contentShape(Rectangle())
                     }.buttonStyle(.plain).accessibilityAddTraits(page == p ? .isSelected : [])
@@ -72,7 +80,13 @@ struct Root: View {
             }
             .padding(.top, 52).padding(12).frame(width: 178).background(Theme.night)
             Group {
-                switch page {
+                if port == .florida {
+                    switch page {
+                    case .saves: FloridaSavesPage()
+                    case .setup: FloridaSetupPage(page: $page)
+                    default: FloridaPlayPage(page: $page)
+                    }
+                } else { switch page {
                 case .play: PlayPage(page: $page)
                 case .picture: PicturePage()
                 case .advanced: AdvancedPage()
@@ -81,20 +95,21 @@ struct Root: View {
                 case .mods: ModsPage()
                 case .saves: SavesPage()
                 case .setup: SetupPage(page: $page)
-                }
+                } }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(Theme.night).ignoresSafeArea()
         .task {
             model.restoreIcon()
             // A Mac that can't play yet starts where that gets fixed.
-            if model.problem != nil, Paths.env["VICEMAC_PAGE"] == nil { page = .setup }
+            if port == .winmac ? model.problem != nil : florida.app == nil, Paths.env["VICEMAC_PAGE"] == nil { page = .setup }
             await installer.look()
-            if model.options.autoUpdateCheck { installer.check(); installer.checkApp() }
+            if model.options.autoUpdateCheck { installer.check(); installer.checkApp(); florida.check() }
         }
+        .onChange(of: port) { if !Page.pages(for: port).contains(page) { page = .play } }
         .onChange(of: model.options.game) { model.restoreIcon() }
-        .onChange(of: installer.appResult) { if installer.appResult != nil { page = .setup } }
-        .onChange(of: installer.checkResult) { if installer.checkResult != nil { page = .setup } }
+        .onChange(of: installer.appResult) { if installer.appResult != nil { port = .winmac; page = .setup } }
+        .onChange(of: installer.checkResult) { if installer.checkResult != nil { port = .winmac; page = .setup } }
         .sheet(isPresented: $model.showCrash) { if let crash = model.crash { CrashSheet(crash: crash).preferredColorScheme(.dark).tint(Theme.pink) } }
         .alert("VIceMac", isPresented: Binding(get: { model.message != nil }, set: { if !$0 { model.message = nil } })) {
             Button("OK") {}
@@ -102,6 +117,9 @@ struct Root: View {
                 Button("Show Log") { NSWorkspace.shared.activateFileViewerSelecting([Paths.log]) }
             }
         } message: { Text(model.message ?? "") }
+        .background {
+            Color.clear.alert("Florida Driving Sim", isPresented: Binding(get: { florida.message != nil }, set: { if !$0 { florida.message = nil } })) { Button("OK") {} } message: { Text(florida.message ?? "") }
+        }
     }
 }
 

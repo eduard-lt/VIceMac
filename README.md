@@ -33,6 +33,8 @@ Free. Apple silicon, macOS 15 or later. [All releases](https://github.com/eduard
 
 **Explains crashes.** If the game closes with an error, VIceMac reads the log and suggests fixes to try, many of them one click away.
 
+**Lets you try another port.** Choose Florida Driving Sim at the top left. VIceMac installs it, keeps it up to date, backs up its saves and opens it. Its own app sets up the game, starts it and has its own picture settings. It needs macOS 26 or newer.
+
 **Goes deeper if you want.** Add `.asi`, `.dll` and Lua mods, or search every switch WinMac offers, each with an explanation.
 
 <table>
@@ -106,13 +108,14 @@ This puts VIceMac in Applications. `bash tests/check.sh` runs the checks, and `b
 - `Sources/Model.swift`: settings, starting the game, reading its log, saves and backups
 - `Sources/Profiles.swift`, `Crash.swift`, `Storage.swift`: profiles, crash help, and the check of the game's files
 - `Sources/Keys.swift`, `Knobs.swift`, `Mods.swift`, `SaveImport.swift`, `Pad.swift`: keys, advanced switches, mods, save import and controllers
+- `Sources/Florida.swift`, `FloridaPages.swift`: Florida Driving Sim, the other port
 - `Sources/App.swift`, `Panels.swift` and the `*Page.swift` files: the window and its pages
 
 `tests/check.sh install` and `tests/check.sh update` run the real download, in the folders that `VICEMAC_WINMAC` and `VICEMAC_SUPPORT` name.
 
 </details>
 
-VIceMac is under the [MIT licence](LICENSE). WinMac has its own.
+VIceMac is under the [MIT licence](LICENSE). WinMac and [Florida Driving Sim](https://codeberg.org/RobinWithoutBatman/florida-driving-sim) have their own.
 
 ---
 

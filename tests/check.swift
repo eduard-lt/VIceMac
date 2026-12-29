@@ -268,5 +268,28 @@ import Foundation
         expect(!why("host GPU hang") { $0.options = paused }.tips.contains { $0.text.contains("older graphics") }, "paused switches aren't turned back on")
         let old = "unix time 100, process 1\nWinMac: old\n\nunix time 900, process 2\nWinMac: new\n"
         expect(CrashHelp.records(old, since: Date(timeIntervalSince1970: 500)).contains("new") && !CrashHelp.records(old, since: Date(timeIntervalSince1970: 500)).contains("old"), "older crashes don't count")
+
+        // Florida Driving Sim
+        let sum = String(repeating: "ab", count: 32), base = FloridaRelease.home + "/releases/download/"
+        func florida(_ tag: String, body: String?, url: String? = nil, pre: Bool = false) -> FloridaRelease {
+            FloridaRelease(tag_name: tag, body: body, draft: false, prerelease: pre, assets: [.init(name: "Florida Driving Sim.dmg", browser_download_url: url ?? base + tag + "/Florida%20Driving%20Sim.dmg")])
+        }
+        expect(florida("v1.2.1", body: "SHA-256: `\(sum.uppercased())`").checksum == sum && florida("v1.2.1", body: nil).image != nil, "a Florida release gives its download and checksum")
+        expect(florida("v1.2.1", body: "none").checksum == nil && florida("v1.2.1", body: sum + " " + String(repeating: "cd", count: 32)).checksum == nil, "no checksum, or two, is not a checksum")
+        expect(florida("v1.2.1", body: nil, url: "https://example.com/x.dmg").image == nil && florida("v1.2.1", body: nil, pre: true).image == nil && florida("v1;x", body: nil).image == nil, "other addresses, previews and odd tags are refused")
+        expect(FloridaSaves.dataFolder(in: "[mods]\ndata_dir = '/no'\n[paths]\n# data_dir = '/no'\ndata_dir = \"/my data\" # x\n") == "/my data" && FloridaSaves.dataFolder(in: "[paths]\ngame_dir = '/g'\n") == nil, "a moved data folder is found")
+        let fm = FileManager.default, box = fm.temporaryDirectory.appendingPathComponent("vicemac-check-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: box) }
+        let own = FloridaSaves(support: box.appendingPathComponent("support"), backups: box.appendingPathComponent("backups"))
+        let slot = own.data.appendingPathComponent("ABCD1234/saves/slot"), mod = own.data.appendingPathComponent("mods/a.txt")
+        for folder in [slot.deletingLastPathComponent(), mod.deletingLastPathComponent(), own.backups] { try fm.createDirectory(at: folder, withIntermediateDirectories: true) }
+        try Data("one".utf8).write(to: slot); try Data("mod".utf8).write(to: mod)
+        try own.backUp(named: "20260101-000000")
+        try Data("two".utf8).write(to: slot)
+        try own.restore(own.backups.appendingPathComponent("20260101-000000"))
+        expect(try String(contentsOf: slot, encoding: .utf8) == "one" && fm.fileExists(atPath: mod.path) && own.lastSave() != nil, "Florida saves go back, and its mods stay")
+        for n in 10...22 { try own.backUp(named: "202601\(n)-000000-auto") }
+        let left = try fm.contentsOfDirectory(atPath: own.backups.path)
+        expect(left.count == 11 && left.contains("20260101-000000") && !left.contains("20260112-000000-auto"), "only old automatic backups are thinned out")
     }
 }
