@@ -9,9 +9,13 @@ struct BenchmarkPage: View {
     @State private var offline = false
     @State private var picked: [String] = []
     @State private var deleting: BenchRun?
+    @State private var saving: BenchRun?
+    @State private var name = ""
+    @State private var byDate = true
 
     /// In the order they were picked.
     private var chosen: [BenchRun] { picked.compactMap { id in model.benchRuns.first { $0.id == id } } }
+    private var history: [BenchRun] { byDate ? model.benchRuns : model.benchRuns.sorted { ($0.fps ?? 0) > ($1.fps ?? 0) } }
     private let colours = [Theme.pink, Theme.orange]
 
     var body: some View {
@@ -28,6 +32,11 @@ struct BenchmarkPage: View {
         .confirmationDialog("Move this run to the Trash?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { run in
             Button("Move to Trash", role: .destructive) { model.remove(run) }
         } message: { run in Text(run.title) }
+        .alert("Save as profile", isPresented: Binding(get: { saving != nil }, set: { if !$0 { saving = nil } }), presenting: saving) { run in
+            TextField("Name", text: $name)
+            Button("Save") { model.saveProfile(name, options: run.options) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in Text("Keeps the picture and advanced settings of this run.") }
     }
 
     private func look() async {
@@ -92,9 +101,15 @@ struct BenchmarkPage: View {
     }
 
     @ViewBuilder private var list: some View {
-        Text("Runs").font(.headline)
+        HStack {
+            Text("History").font(.headline)
+            Spacer()
+            if model.benchRuns.count > 1 {
+                Picker("Order", selection: $byDate) { Text("Newest").tag(true); Text("Fastest").tag(false) }.pickerStyle(.segmented).labelsHidden().fixedSize()
+            }
+        }
         if model.benchRuns.isEmpty { Text("Nothing measured yet.").foregroundStyle(Theme.soft) }
-        ForEach(model.benchRuns) { run in
+        ForEach(history) { run in
             HStack(spacing: 14) {
                 Toggle(run.title, isOn: Binding(get: { picked.contains(run.id) }, set: { on in
                     picked.removeAll { $0 == run.id }
@@ -103,8 +118,16 @@ struct BenchmarkPage: View {
                 })).labelsHidden().toggleStyle(.checkbox)
                 Row(title: run.title, detail: details(run)) {
                     HStack(spacing: 12) {
-                        Text(run.fps.map { String(format: "%.1f fps", $0) } ?? "No score").monospacedDigit().foregroundStyle(run.fps == nil ? Theme.soft : .white)
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text(run.fps.map { String(format: "%.1f fps", $0) } ?? "No score").monospacedDigit().foregroundStyle(run.fps == nil ? Theme.soft : .white)
+                            if run.fps != nil, let low = run.low { Text(String(format: "1%% low %.1f", low)).font(.caption).monospacedDigit().foregroundStyle(Theme.soft) }
+                        }
                         Menu {
+                            if let options = run.options {
+                                Button("Use These Settings") { model.use(Profile(name: "", options: options).applied(to: model.options)) }.disabled(model.running)
+                                Button("Save as Profile…") { name = run.title; saving = run }
+                                Divider()
+                            }
                             Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([run.url]) }
                             Button("Move to Trash…", role: .destructive) { deleting = run }
                         } label: { Image(systemName: "ellipsis.circle") }

@@ -31,7 +31,7 @@ Free. Apple silicon, macOS 15 or later. [All releases](https://github.com/eduard
 
 **Lets you play your way.** Change every key and mouse button, bring in a `bindings.ini` from VODKA, and choose which controller buttons the game shows. Play with a Switch 2 Pro Controller, which macOS doesn't support by itself.
 
-**Measures the speed.** The Benchmark page has the game play the same route by itself and gives you the average frame rate, the 1% low and a graph. Compare two runs to see what a setting costs. It uses WinMac's own benchmark and a copy of your saves.
+**Measures the speed.** The Benchmark page has the game play the same route by itself and gives you the average frame rate, the 1% low and a graph. Every run stays in a history, so you can compare any two and save the settings of a good one as a profile. It uses WinMac's own benchmark and a copy of your saves.
 
 **Looks after your saves.** They are backed up before every start, and you can go back to any backup. Saves from VODKA can be imported.
 

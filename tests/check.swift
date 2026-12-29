@@ -402,6 +402,10 @@ import Foundation
         expect(BenchRun.compare(byName["a"]!, byName["b"]!) == "“b” is 3.0 fps faster, about 10%.", "the faster run is named")
         expect(BenchRun.compare(byName["a"]!, byName["c"]!).hasPrefix("Too close"), "a small gap isn’t called a difference")
         expect(BenchRun.compare(byName["a"]!, byName["d"]!).contains("different routes") && BenchRun.compare(byName["a"]!, byName["e"]!).contains("disturbed"), "other routes and disturbed runs aren’t compared")
+        var tried = Options(); tried.resolution = .p1440; tried.sharpness = .fast; tried.fillScreen.toggle()
+        BenchRun.keep(tried, output: "PHASE done\nResult saved: \(benches.path)/rush-short/runs/a/result.json\nDone")
+        let again = BenchRun.all(in: benches)
+        expect(again.last?.options == tried && again.first?.options == nil, "a run keeps the settings it was made with")
         var progress = BenchProgress(); progress.read("PHASE preparing\nPHASE loading\nPHASE measuring\nPROGRESS 15 60\n")
         expect(progress.part == 0.25 && progress.text == "Measuring, 15 of 60 seconds", "benchmark progress is read")
         var modded = Options(); modded.useMods = true

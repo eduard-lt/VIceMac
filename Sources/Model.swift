@@ -426,9 +426,9 @@ final class Model: ObservableObject {
         switched = (options, new); options = new
     }
     func undoProfile() { if canUndoProfile, let switched { options = switched.before; self.switched = nil } }
-    func saveProfile(_ name: String) {
+    func saveProfile(_ name: String, options: Options? = nil) {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !name.isEmpty { profiles.append(Profile(name: name, options: options)) }
+        if !name.isEmpty { profiles.append(Profile(name: name, options: options ?? self.options)) }
     }
     func rename(_ p: Profile, to name: String) {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -591,6 +591,7 @@ final class Model: ObservableObject {
         let script = Paths.winmac.appendingPathComponent("tools/macos/benchmark.py")
         guard (try? String(contentsOf: script, encoding: .utf8))?.contains("winmac-scene") == true else { message = "This WinMac can’t run benchmarks yet. Update it on the Setup page."; return }
         bench = BenchProgress()
+        let used = options
         let name = profileName.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(80), about = options.summary(fsrInstalled: fsrInstalled)
         var env = options.benchmark(environment()); env["PYTHONDONTWRITEBYTECODE"] = "1"
         let game = options.executable.path
@@ -622,6 +623,7 @@ final class Model: ObservableObject {
                     if now != bench { bench = now }
                     try? await Task.sleep(for: .milliseconds(500))
                 }
+                BenchRun.keep(used, output: said())
                 guard p.terminationStatus != 0, bench?.stopping == false else { return }
                 let why = said().split(separator: "\n").last.map { $0.replacingOccurrences(of: "Unscored benchmark: ", with: "") } ?? "It stopped without a reason."
                 message = "The benchmark has no score.\n\n\(why)"

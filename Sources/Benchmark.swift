@@ -60,9 +60,19 @@ struct BenchRun: Identifiable, Equatable {
     }
     let url: URL
     let result: Result
+    /// The settings it ran with. Runs made in WinMac's own app, or before VIceMac kept them, have none.
+    var options: Options?
     var id: String { url.path }
 
     static var folder: URL { Paths.support.appendingPathComponent("Benchmarks") }
+    static let settings = "vicemac.json"
+
+    /// Keeps the settings beside the result. `said` is the script's output, which names the run's folder.
+    static func keep(_ options: Options, output said: String) {
+        guard let line = said.split(separator: "\n").last(where: { $0.hasPrefix("Result saved: ") }) else { return }
+        let run = URL(fileURLWithPath: String(line.dropFirst(14))).deletingLastPathComponent()
+        try? JSONEncoder().encode(options).write(to: run.appendingPathComponent(settings), options: .atomic)
+    }
 
     var title: String { result.name ?? "Run" }
     var date: Date? { result.utc.flatMap { ISO8601DateFormatter().date(from: $0) } }
@@ -77,7 +87,9 @@ struct BenchRun: Identifiable, Equatable {
     static func all(in folder: URL = folder) -> [BenchRun] {
         func inside(_ url: URL) -> [URL] { (try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? [] }
         return inside(folder).flatMap { inside($0.appendingPathComponent("runs")) }.compactMap { run in
-            (try? Data(contentsOf: run.appendingPathComponent("result.json"))).flatMap { try? JSONDecoder().decode(Result.self, from: $0) }.map { BenchRun(url: run, result: $0) }
+            (try? Data(contentsOf: run.appendingPathComponent("result.json"))).flatMap { try? JSONDecoder().decode(Result.self, from: $0) }.map { result in
+                BenchRun(url: run, result: result, options: (try? Data(contentsOf: run.appendingPathComponent(settings))).flatMap { try? JSONDecoder().decode(Options.self, from: $0) })
+            }
         }.sorted { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }
     }
 
