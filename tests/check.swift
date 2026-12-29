@@ -1,3 +1,5 @@
+import GameController
+import CryptoKit
 import Foundation
 
 // check            quick checks, no network
@@ -69,6 +71,11 @@ import Foundation
         expect(out(s) == "1920x1080" && !s.console.resolutions(fill: false).contains(.p1440), "but not in 16:9, which it can't hold")
         s.console = .seriesX; s.resolution = .p2160
         expect(out(s) == "3840x2160", "Series X goes up to 4K")
+        s.console = .ps5Pro
+        s = try JSONDecoder().decode(Options.self, from: JSONEncoder().encode(s))
+        let pro = s.switches(fsrInstalled: false)
+        expect(pro["WINMAC_CONSOLE"] == "series-x" && pro["WINMAC_PRO_LOOK"] == "1" && pro["WINMAC_OUTPUT"] == "3840x2160" && e["WINMAC_PRO_LOOK"] == nil, "the PS5 Pro look is Series X with WinMac's switch, and only when chosen")
+        expect(Console.offered(memoryGB: 24).contains(.ps5Pro) && !Console.offered(memoryGB: 18).contains(.ps5Pro), "the PS5 Pro look needs 24 GB")
         var f = FSRInstall()
         f.read("fsr4: downloading the port's v4.7 release (31 MB) into /x"); f.read(" 42 31.0M   42 13.1M    0     0  9.8M      0  0:00:03")
         expect(f.part == 0.42, "the FSR 4 download shows its percent")
@@ -77,6 +84,13 @@ import Foundation
         f.read("fsr4: lite runs on this GPU"); f.read("fsr4: full-rg failed its check (target/fsr4-smoke.log); MetalFX")
         expect(f.tested == 2 && f.failed == ["full-rg"] && f.done.contains("passed"), "tests are counted, and a spare model may fail")
         f.read("fsr4: lite failed its check (x)"); expect(f.done.contains("MetalFX"), "but not the normal one")
+
+        func set(_ o: Options, _ gb: Int) -> String? { o.switches(fsrInstalled: false, memoryGB: gb)["WINMAC_SET"] }
+        var m = Options(); expect(old.memorySaver && set(m, 16) == "16gb" && set(m, 8) == "16gb" && set(m, 18) == nil, "16 GB Macs get WinMac's memory settings, bigger ones don't")
+        m.extra = ["WINMAC_SET": "m4max-seriesx"]; expect(set(m, 16) == "m4max-seriesx", "a set chosen in Advanced wins")
+        m.extra = [:]; m.memorySaver = false
+        m = try JSONDecoder().decode(Options.self, from: JSONEncoder().encode(m))
+        expect(set(m, 16) == nil && !Preset.smooth.applied(to: m).memorySaver && !Profile(name: "A", options: Options()).applied(to: m).memorySaver, "turning them off is saved, and profiles leave that alone")
 
         x.extra = ["WINMAC_OUTPUT": "1280x720", "WINMAC_TRAFFIC_DENSITY": "1.2"]
         x = try JSONDecoder().decode(Options.self, from: JSONEncoder().encode(x))
@@ -89,7 +103,9 @@ import Foundation
         expect(Knob.validCustom("WINMAC_ABC") && !Knob.validCustom("PATH") && !Knob.validCustom("WINMAC_SAVES_FOLDER"), "own switches are WinMac's only")
         if FileManager.default.fileExists(atPath: Knob.file.path) {
             let all = Knob.load(), keys = Set(all.map(\.key))
-            expect(all.count > 300 && Knob.goodToTry.allSatisfy(keys.contains), "WinMac's catalogue loads (\(all.count)) and has every suggestion")
+            // The last four came with WinMac 0.1.20.
+            let has = Release.newer("0.1.20", than: Installed.winmacVersion() ?? "0") ? Array(Knob.goodToTry.dropLast(4)) : Knob.goodToTry
+            expect(all.count > 300 && has.allSatisfy(keys.contains), "WinMac's catalogue loads (\(all.count)) and has every suggestion")
             expect(Set(all.map(\.group)).isSubset(of: Knob.groups), "every group can be chosen")
             expect(keys.isDisjoint(with: Knob.refused) && Knob.refused.count == 5, "refused switches are left out")
         } else { print("skip  WinMac's catalogue: no WinMac at \(Paths.winmac.path)") }
@@ -215,6 +231,35 @@ import Foundation
         var off = Options(); off.frameGeneration = false
         expect(try JSONDecoder().decode(Options.self, from: JSONEncoder().encode(off)) == off, "someone who turned it off keeps it off")
 
+        // The Enhanced page
+        let normal = Options().switches(fsrInstalled: false)
+        expect(normal["WINMAC_FIRST_PERSON"] == "0" && normal["WINMAC_RAIN_FIX"] == nil && normal["WINMAC_SKIP_MOVIES"] == nil && normal["WINMAC_FIRST_PERSON_FOV"] == nil, "the extras start off")
+        var extras = Options(); extras.firstPerson = true; extras.firstPersonFOV = 100; extras.rainFix = true; extras.skipIntro = true; extras.darkEdges = false; extras.aimVignette = false
+        extras = try JSONDecoder().decode(Options.self, from: JSONEncoder().encode(extras))
+        let on = extras.switches(fsrInstalled: false)
+        expect(["WINMAC_FIRST_PERSON": "1", "WINMAC_FIRST_PERSON_FOV": "100", "WINMAC_RAIN_FIX": "1", "WINMAC_RAIN_LAYER": "1", "WINMAC_SKIP_MOVIES": "all", "WINMAC_DARK_EDGES": "0", "WINMAC_AIM_VIGNETTE": "0"].allSatisfy { on[$0] == $1 }, "they are saved and reach the game")
+        func sent(_ w: World) throws -> NSDictionary { try JSONSerialization.jsonObject(with: w.message) as! NSDictionary }
+        expect(try sent(World()) == ["look": [:], "steady": false], "a normal world asks for nothing")
+        expect(try sent(World(weather: "am_rain", hour: 99, look: .noir, strength: 0.5, steady: true)) == ["steady": true, "weather": "am_rain", "hour": 23, "look": ["postfx_color_grading_enabled": 1, "postfx_color_grading_global_saturation_a": 0.5, "postfx_color_grading_global_contrast_a": 1.05]], "half a look is half way to normal")
+        let mods = FileManager.default.temporaryDirectory.appendingPathComponent("vicemac-world-\(UUID().uuidString)"); defer { try? FileManager.default.removeItem(at: mods) }
+        let hook = mods.appendingPathComponent("hook"), dir = mods.appendingPathComponent("mods")
+        try FileManager.default.createDirectory(at: hook.appendingPathComponent("bin"), withIntermediateDirectories: true)
+        for f in ["ViceHook.dll", "ViceLua.asi", "ViceMenu.asi"] { try Data("MZ".utf8).write(to: hook.appendingPathComponent("bin/\(f)")) }
+        let zipped = mods.appendingPathComponent("hook.zip")
+        expect(Model.shell("/usr/bin/ditto", ["-c", "-k", hook.path, zipped.path]).status == 0, "zipped a hook")
+        expect({ do { try WorldMod.add(zipped, to: dir); return false } catch { return !WorldMod.hooked(dir) } }(), "a hook that isn't the tested one is refused")
+        let sum = SHA256.hash(data: try Data(contentsOf: zipped)).map { String(format: "%02x", $0) }.joined()
+        try WorldMod.add(zipped, to: dir, sum: sum)
+        expect(WorldMod.hooked(dir) && !WorldMod.ready(dir) && Mod.list(dir).count == 2, "the hook comes without its menu")
+        try Data("mine".utf8).write(to: dir.appendingPathComponent("ViceHook.ini"))
+        try WorldMod.place(World(hour: 5), in: dir)
+        try Data().write(to: WorldMod.script(dir).appendingPathComponent("connected.txt"))
+        expect(WorldMod.ready(dir) && WorldMod.connected(dir) && (try? String(contentsOf: dir.appendingPathComponent("ViceHook.ini"), encoding: .utf8)) == "mine", "the mod is placed, and the player's hook settings stay")
+        try WorldMod.place(World(), in: dir)
+        expect(!WorldMod.connected(dir), "a new start isn't connected yet")
+        try Mod.list(dir).first { $0.name == "ViceHook.dll" }!.turn(on: false)
+        expect(!WorldMod.ready(dir), "a hook that is off doesn't count")
+
         // Profiles
         var mine = Options(); mine.game = "/mine"; mine.vibration = false; mine.hdr = true; mine.lampFix = true; mine.extra = ["WINMAC_A": "1"]
         let smooth = Preset.smooth.applied(to: mine)
@@ -222,6 +267,12 @@ import Foundation
         expect(Preset.best.applied(to: mine, memoryGB: 48).console == .seriesX && Preset.best.applied(to: mine, memoryGB: 24).console == .seriesS, "Best looking fits the Mac's memory")
         expect(Options().same(as: Preset.balanced.applied(to: Options())), "a fresh start is Balanced")
         expect(Set(Preset.allCases.map { $0.applied(to: mine).switches(fsrInstalled: true) }).count == 4, "the presets differ")
+        func light(_ chip: String, _ gb: Int) -> Lighting { Preset.balanced.applied(to: mine, memoryGB: gb, chip: chip).lighting }
+        expect(["Apple M1", "Apple M2 Ultra", "Apple M3 Pro", "Apple M4 Max", "", "VirtualApple"].allSatisfy { light($0, 64) == .fill } && light("Apple M5", 16) == .fill, "M1 to M4, 16 GB and unknown Macs start without ray tracing")
+        expect(light("Apple M5", 24) == .rays && light("Apple M10 Pro", 48) == .rays, "newer ones with more memory start with it")
+        expect(Preset.best.applied(to: mine, memoryGB: 16, chip: "Apple M1").lighting == .rays, "Best looking always has it")
+        var chosen = Options(); chosen.lighting = .rays
+        expect(try JSONDecoder().decode(Options.self, from: JSONEncoder().encode(chosen)).lighting == .rays, "a saved choice stays")
         let kept = try JSONDecoder().decode([Profile].self, from: JSONEncoder().encode([Profile(name: "A", options: smooth)]))[0]
         var other = Options(); other.game = "/other"; other.useMods = true
         let used = kept.applied(to: other)
@@ -239,6 +290,10 @@ import Foundation
         // Why the game closed
         func why(_ log: String, _ change: (inout CrashHelp.Run) -> Void = { _ in }) -> CrashHelp { var r = CrashHelp.Run(); r.log = log; r.free = 50_000_000_000; r.macOS = 27; change(&r); return CrashHelp.read(r) }
         expect(why("WinMac: the host allocator refused 9 bytes of APU heap memory.").title.contains("memory"), "out of memory")
+        let full = why("commit limit reached") { $0.options.memorySaver = false; $0.memoryGB = 16 }
+        var eased = Options(); eased.memorySaver = false; full.tips.forEach { $0.change?(&eased) }
+        expect(eased.memorySaver && !eased.fillScreen, "out of memory offers the memory settings and the smaller shape")
+        expect(!why("commit limit reached") { $0.options.fillScreen = false; $0.memoryGB = 16 }.tips.contains { $0.text.contains("Fill the") || $0.text.contains("16 GB Macs") }, "but not when both are set already")
         expect(why("a\nwinmac_metal: mtl4 halting further submissions after x (code=1 iogpu=3)") { $0.fsr = true }.tips.contains { $0.text.contains("FSR 4") }, "a stuck graphics chip suggests FSR 4 off")
         expect(why("2026 \u{1B}[31mERROR\u{1B}[0m host GPU hang: the submission waited on").details == "2026 ERROR host GPU hang: the submission waited on", "details are the error, without colours")
         let blamed = why("mod  loaded Z:\\m\\Menu.asi\nWinMac: unhandled 0xc0000005 at Menu.asi+0x12") { $0.options.useMods = true; $0.mods = ["Hook.dll", "Menu.asi"] }
@@ -251,5 +306,121 @@ import Foundation
         expect(!why("host GPU hang") { $0.options = paused }.tips.contains { $0.text.contains("older graphics") }, "paused switches aren't turned back on")
         let old = "unix time 100, process 1\nWinMac: old\n\nunix time 900, process 2\nWinMac: new\n"
         expect(CrashHelp.records(old, since: Date(timeIntervalSince1970: 500)).contains("new") && !CrashHelp.records(old, since: Date(timeIntervalSince1970: 500)).contains("old"), "older crashes don't count")
+
+        // Switch 2 Pro Controller
+        var raw = [UInt8](repeating: 0, count: 0x3C)
+        raw[4] = 0x04 | 0x80; raw[5] = 0x02; raw[6] = 0x02; raw[7] = 0x02  // B, ZR, plus, d-pad up, GL
+        func put(_ at: Int, _ v: Int16) { raw[at] = UInt8(truncatingIfNeeded: v); raw[at + 1] = UInt8(truncatingIfNeeded: v >> 8) }
+        raw.replaceSubrange(10..<13, with: [0x00, 0x08, 0x80]); raw.replaceSubrange(13..<16, with: [0xFF, 0x0F, 0x00])  // left in the middle, right far right and down
+        put(0x34, 4096); put(0x3A, 1638)  // lying flat, turning left at 100 degrees a second
+        let r = PadReading(raw)!
+        expect(r.buttons == 0x1000 | 0x10 | 0x1 && r.zr && !r.zl && r.backLeft && !r.backRight, "buttons are where the game expects them")
+        expect(r.sticks == [2048, 2048, 4095, 0] && abs(r.turn!.y - 100) < 0.1 && abs(r.up!.y - 1) < 0.01, "sticks and motion are read")
+        expect(PadReading([1, 2, 3]) == nil && PadReading([UInt8](repeating: 0, count: 0x3C))?.turn == nil, "a short or empty report is no motion")
+        expect(StickRange([UInt8](repeating: 0xFF, count: 9)) == nil, "a blank stick measurement is ignored")
+        let sent12 = [UInt8](PadFile.gamepad(r, left: StickRange(), right: StickRange(), PadSettings()))
+        expect(sent12 == [0x51, 0x10, 0, 255, 0, 0, 0, 0, 0xFF, 0x7F, 0x01, 0x80], "the game gets XInput's twelve bytes")
+        expect(SwitchLink.recognise(Data([0x53, 5, 1, 0, 3, 0x7E, 5, 0x69, 0x20, 0, 1, 0x81, 0, 0, 0, 0, 0, 0])) == (true, false) && SwitchLink.recognise(Data([0x53, 5, 1, 0, 3, 0x7E, 5, 0x69, 0x20, 0, 1, 0x81, 9, 0, 0, 0, 0, 0])) == (true, true) && !SwitchLink.recognise(Data([0x4C, 0, 0x69, 0x20, 0])).ours, "the controller is told from others, and from one calling its console")
+        func turned(_ turn: SIMD3<Double>, _ up: SIMD3<Double>, drift: Double = 0, flip: Bool = false) -> GyroAim {
+            var a = GyroAim(); var t = 0.0
+            for _ in 0..<400 { t += 0.008; a.add(turn: SIMD3(repeating: drift), up: up, at: t, speed: 2, flip: flip) }
+            let y = a.yaw, p = a.pitch
+            for _ in 0..<125 { t += 0.008; a.add(turn: turn + SIMD3(repeating: drift), up: up, at: t, speed: 2, flip: flip) }
+            for _ in 0..<125 { t += 0.008; a.add(turn: SIMD3(repeating: drift), up: up, at: t, speed: 2, flip: flip) }
+            expect(abs(y) < 5 && abs(p) < 5, "lying still doesn't move the view")
+            return a
+        }
+        expect(abs(turned(SIMD3(0, 20, 0), SIMD3(0, 1, 0)).yaw - 40) < 0.5, "turning left turns the view left")
+        expect(abs(turned(SIMD3(0, 0, 20), SIMD3(0, 0, 1)).yaw - 40) < 0.5, "also with the controller held upright")
+        expect(abs(turned(SIMD3(10, 0, 0), SIMD3(0, 1, 0), flip: true).pitch + 20) < 0.5, "up and down can be flipped")
+        let flat = SwitchLink.axes(GCRotationRate(x: 1, y: 0, z: 2), GCAcceleration(x: 0, y: 0, z: -1))
+        expect(flat.up == SIMD3(0, 1, 0) && abs(flat.turn.x - 57.3) < 0.1 && abs(flat.turn.y - 114.6) < 0.1, "an ordinary controller's motion is turned the same way")
+        // Two reports of a real one lying flat. The second repeats two moments of the first.
+        let bytes = { (t: String) in t.split(separator: " ").map { UInt8($0, radix: 16)! } }
+        let first = bytes("30 68 40 00 00 80 00 f8 7f 00 08 80 0b 2a fe 39 00 e9 0f 04 00 14 00 ee ff 14 fe 29 00 ea 0f 05 00 11 00 ef ff 42 fe 40 00 f7 0f 04 00 10 00 f0 ff")
+        let second = bytes("30 6a 40 00 00 00 00 f8 7f 00 08 80 0b 3e fe 45 00 e8 0f 06 00 11 00 f0 ff 2a fe 39 00 e9 0f 04 00 14 00 ee ff 14 fe 29 00 ea 0f 05 00 11 00 ef ff")
+        let one = SwitchLink.pro(first, after: [])!, two = SwitchLink.pro(second, after: Array(first[13..<25]))!
+        expect(abs(one.up.y - 0.996) < 0.01 && abs(one.up.z - 0.113) < 0.01 && abs(one.turn.y + 1.19) < 0.02, "a Switch Pro's own report is read, all three moments")
+        expect(abs(two.turn.x + 17 * 0.07) < 0.001 && abs(two.turn.z + 6 * 0.07) < 0.001, "a moment that was there before doesn't count twice")
+        expect(SwitchLink.pro([0x30] + [UInt8](repeating: 0, count: 48), after: []) == nil, "a sensor that is off is no motion")
+        var steering = first; steering[10] = 0x0C; steering[11] = 0x80  // right stick far to the right
+        expect(!SwitchLink.pushed(SwitchLink.rightStick(first)) && SwitchLink.pushed(SwitchLink.rightStick(steering)) && SwitchLink.rightStick(steering).x > 0.5, "a pushed right stick is seen, so it can go before the gyro")
+        expect(PadSettings().gyro == .off && SwitchLink.aimLine(GyroAim(), .off, zl: true).range(of: Data("no".utf8)) != nil, "the gyro is off until it is tried")
+        func swing(_ size: Double) -> Double {  // how far the view swings while the hand trembles five times a second
+            var a = GyroAim(), low = 0.0, high = 0.0
+            for i in 0..<400 { let t = Double(i) * 0.015; a.add(turn: SIMD3(0, size * cos(t * 10 * .pi), 0), up: SIMD3(0, 1, 0), at: t, speed: 1, flip: false); if i > 200 { low = min(low, a.yaw); high = max(high, a.yaw) } }
+            return (high - low) / (size / (10 * .pi) * 2)
+        }
+        expect(swing(5) < 0.35 && swing(80) > 0.85, "a trembling hand hardly moves the view, a quick one does")
+        var moving = GyroAim()
+        for i in 0..<100 { moving.add(turn: SIMD3(0, 20, 0), up: SIMD3(0, 1, 0), at: Double(i) * 0.015, speed: 1, flip: false) }
+        let end = 99 * 0.015
+        expect(abs(moving.now(end + 0.01).yaw - moving.yaw - 0.2) < 0.001 && moving.now(end + 5).yaw - moving.yaw < 0.41, "the view goes on evenly between two readings, and stops when they do")
+        var still = GyroAim(), t = 0.0
+        for _ in 0..<600 { t += 0.008; still.add(turn: SIMD3(2, 2, 2), up: SIMD3(0, 1, 0), at: t, speed: 1, flip: false) }
+        let before = still.yaw
+        for _ in 0..<600 { t += 0.008; still.add(turn: SIMD3(2, 2, 2), up: SIMD3(0, 1, 0), at: t, speed: 1, flip: false) }
+        expect(abs(still.yaw - before) < 0.01, "drift is found and taken out")
+        expect(SwitchLink.aimLine(still, .aiming, zl: true).count == 48 && SwitchLink.aimLine(still, .always, zl: false).count == 48 && String(decoding: SwitchLink.aimLine(GyroAim(), .aiming, zl: false), as: UTF8.self).hasPrefix("0.000 0.000 no "), "the aim file never changes its length, and waits for ZL")
+        expect([UInt8](PadRumble.report(low: 0, high: 0, count: 1))[1..<7].elementsEqual([0x51, 0x87, 0x01, 0x20, 0x11, 0]) && PadRumble.report(low: 9, high: 9, count: 0).count == 42, "rumble is packed as SDL does it")
+        let pads = FileManager.default.temporaryDirectory.appendingPathComponent("vicemac-pads-\(UUID().uuidString)"); defer { try? FileManager.default.removeItem(at: pads) }
+        try PadFile.place(in: pads)
+        let ours = PadFile(in: pads)!
+        ours.write(connected: true, Data(sent12))
+        let seen = [UInt8](try Data(contentsOf: pads.appendingPathComponent(PadFile.name)))
+        expect(Array(seen[0..<4]) == Array("VPD1".utf8) && seen[8] == 1 && Array(seen[12..<24]) == sent12, "the plugin finds it in the shared file")
+        expect((try? Data(contentsOf: pads.appendingPathComponent(PadFile.plugin)))?.prefix(2) == Data("MZ".utf8) && Mod.list(pads).map(\.name) == [PadFile.plugin], "the plugin is put in place")
+        expect(SHA256.hash(data: try Data(contentsOf: URL(fileURLWithPath: "Plugin/pad.c"))).map { String(format: "%02x", $0) }.joined() == PadPlugin.source, "the built plugin is from the current pad.c")
+
+        // Prepared graphics
+        let cache = fm.temporaryDirectory.appendingPathComponent("vicemac-cache-\(UUID().uuidString)"); defer { try? fm.removeItem(at: cache) }
+        for (n, name) in ["metal/metal-cache-m4-v2-f1010-c1111111111111111-hd", "metal/metal-cache-m4-v2-f1010-c2222222222222222-h1", "metal/metal-cache-m4-v2-f1010-c2222222222222222-hd", "shaders/older", "shaders/old", "shaders/new", "pipelines"].enumerated() {
+            let folder = cache.appendingPathComponent(name)
+            try fm.createDirectory(at: folder, withIntermediateDirectories: true); try Data("x".utf8).write(to: folder.appendingPathComponent("f"))
+            try fm.setAttributes([.modificationDate: Date(timeIntervalSince1970: Double(n) * 1000)], ofItemAtPath: folder.path)
+        }
+        try Storage.clear(everything: false, in: cache)
+        expect(["metal/metal-cache-m4-v2-f1010-c2222222222222222-h1", "metal/metal-cache-m4-v2-f1010-c2222222222222222-hd", "shaders/new", "pipelines"].allSatisfy { fm.fileExists(atPath: cache.appendingPathComponent($0 + "/f").path) } && !["metal/metal-cache-m4-v2-f1010-c1111111111111111-hd", "shaders/old", "shaders/older"].contains { fm.fileExists(atPath: cache.appendingPathComponent($0).path) }, "only what older versions prepared is removed")
+        try Storage.clear(everything: true, in: cache)
+        expect(try fm.contentsOfDirectory(atPath: cache.path).isEmpty, "a fresh start leaves nothing prepared")
+
+        // Florida Driving Sim
+        let digest = String(repeating: "ab", count: 32), base = FloridaRelease.home + "/releases/download/"
+        func florida(_ tag: String, body: String?, url: String? = nil, pre: Bool = false) -> FloridaRelease {
+            FloridaRelease(tag_name: tag, body: body, draft: false, prerelease: pre, assets: [.init(name: "Florida Driving Sim.dmg", browser_download_url: url ?? base + tag + "/Florida%20Driving%20Sim.dmg")])
+        }
+        expect(florida("v1.2.1", body: "SHA-256: `\(digest.uppercased())`").checksum == digest && florida("v1.2.1", body: nil).image != nil, "a Florida release gives its download and checksum")
+        expect(florida("v1.2.1", body: "none").checksum == nil && florida("v1.2.1", body: digest + " " + String(repeating: "cd", count: 32)).checksum == nil, "no checksum, or two, is not a checksum")
+        expect(florida("v1.2.1", body: nil, url: "https://example.com/x.dmg").image == nil && florida("v1.2.1", body: nil, pre: true).image == nil && florida("v1;x", body: nil).image == nil, "other addresses, previews and odd tags are refused")
+        expect(FloridaSaves.dataFolder(in: "[mods]\ndata_dir = '/no'\n[paths]\n# data_dir = '/no'\ndata_dir = \"/my data\" # x\n") == "/my data" && FloridaSaves.dataFolder(in: "[paths]\ngame_dir = '/g'\n") == nil, "a moved data folder is found")
+        let box = fm.temporaryDirectory.appendingPathComponent("vicemac-check-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: box) }
+        let own = FloridaSaves(support: box.appendingPathComponent("support"), backups: box.appendingPathComponent("backups"))
+        let slot = own.data.appendingPathComponent("ABCD1234/saves/slot"), mod = own.data.appendingPathComponent("mods/a.txt")
+        for folder in [slot.deletingLastPathComponent(), mod.deletingLastPathComponent(), own.backups] { try fm.createDirectory(at: folder, withIntermediateDirectories: true) }
+        try Data("one".utf8).write(to: slot); try Data("mod".utf8).write(to: mod)
+        try own.backUp(named: "20260101-000000")
+        try Data("two".utf8).write(to: slot)
+        try own.restore(own.backups.appendingPathComponent("20260101-000000"))
+        expect(try String(contentsOf: slot, encoding: .utf8) == "one" && fm.fileExists(atPath: mod.path) && own.lastSave() != nil, "Florida saves go back, and its mods stay")
+        let engine = box.appendingPathComponent("engine"), fresh = box.appendingPathComponent("fresh"), game = box.appendingPathComponent("My \"Game\"")
+        let converter = "external/D3DMetal.framework/Versions/A/Resources/libmetalirconverter.dylib", library = "wine/aarch64-unix/libcrossarchitecture.so"
+        for file in [converter, "external/CrossArchitecture.framework/A", library, "wine/aarch64-windows/libcrossarchitecture.dll"].map(engine.appendingPathComponent) + [game.appendingPathComponent(GameCheck.program)] {
+            try fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true); try Data("x".utf8).write(to: file)
+        }
+        let filler = FloridaSetup(support: fresh, engine: engine)
+        try filler.fill(game: game.path, signed: { _ in false })
+        expect(!filler.hasApple && !fm.fileExists(atPath: fresh.appendingPathComponent("crossarch").path), "files Apple didn't sign aren't passed on")
+        let marks = fresh.appendingPathComponent("launcher-state.json"), toml = fresh.appendingPathComponent("fds.toml")
+        try fm.removeItem(at: toml); try Data(#"{"defaultsVersion":1}"#.utf8).write(to: marks)
+        try filler.fill(game: game.path, signed: { _ in true })
+        let marked = try JSONSerialization.jsonObject(with: Data(contentsOf: marks)) as? [String: Any]
+        expect(filler.hasApple && fm.fileExists(atPath: fresh.appendingPathComponent("crossarch/" + library).path) && fm.fileExists(atPath: fresh.appendingPathComponent("crossarch/external/CrossArchitecture.framework/A").path), "Florida gets Apple's files from WinMac's engine")
+        expect(try marked?["executablePath"] as? String == game.appendingPathComponent(GameCheck.program).path && marked?["defaultsVersion"] as? Int == 1 && String(contentsOf: toml, encoding: .utf8) == "[paths]\ngame_dir = \"\(game.path.replacingOccurrences(of: "\"", with: "\\\""))\"\n", "and the game, with the rest of its notes kept")
+        try Data("mine".utf8).write(to: toml); try Data("own".utf8).write(to: filler.converter); try filler.fill(game: "/other", signed: { _ in true })
+        expect(try String(contentsOf: toml, encoding: .utf8) == "mine" && String(contentsOf: filler.converter, encoding: .utf8) == "own", "what is there already isn't changed")
+        for n in 10...22 { try own.backUp(named: "202601\(n)-000000-auto") }
+        let left = try fm.contentsOfDirectory(atPath: own.backups.path)
+        expect(left.count == 11 && left.contains("20260101-000000") && !left.contains("20260112-000000-auto"), "only old automatic backups are thinned out")
     }
 }

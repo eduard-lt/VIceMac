@@ -126,6 +126,7 @@ struct CrashSheet: View {
 /// What takes up space, on the Setup page.
 struct StoragePanel: View {
     @EnvironmentObject var model: Model
+    @State private var cleaning = false
     var body: some View {
         Panel {
             Row(title: "Storage", detail: model.free.map { "\(Storage.text($0)) free on this Mac" } ?? "What the game uses on this Mac") {
@@ -136,11 +137,22 @@ struct StoragePanel: View {
                     Row(title: part.title, detail: part.detail) {
                         HStack(spacing: 12) {
                             Text(Storage.text(part.bytes)).monospacedDigit().foregroundStyle(Theme.soft)
+                            if part.url == Storage.graphics {
+                                if model.clearing { ProgressView().controlSize(.small) }
+                                else { Button("Clean Up…") { cleaning = true }.disabled(model.running || part.bytes == 0) }
+                            }
                             Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([part.url]) }
                         }
                     }
                 }
             }
-        }.task(id: model.options.game) { await model.measure() }
+        }
+        .task(id: model.options.game) { await model.measure() }
+        .confirmationDialog("Clean up the prepared graphics?", isPresented: $cleaning) {
+            if !Storage.leftovers().isEmpty { Button("Remove Old Ones") { model.clearGraphics(everything: false) } }
+            Button("Start Fresh", role: .destructive) { model.clearGraphics(everything: true) }
+        } message: {
+            Text("WinMac prepares the game’s graphics for each of its versions and leaves the old ones behind. Removing those changes nothing else. Start Fresh removes all of them, which can help if the game got slower or looks wrong after an update. The next start then takes several minutes. Your saves, settings and mods stay.")
+        }
     }
 }

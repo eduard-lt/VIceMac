@@ -45,6 +45,7 @@ struct AdvancedPage: View {
                     }
                 }
             }
+            if search.isEmpty { GyroPanel() }
             if knobs.isEmpty {
                 if loaded { Panel { Text("The list comes from WinMac. Install it on the Setup page first.").foregroundStyle(Theme.soft) } }
             } else {
@@ -82,6 +83,39 @@ struct AdvancedPage: View {
 
     private func binding(_ key: String) -> Binding<String?> {
         Binding(get: { model.options.extra[key] }, set: { model.options.extra[key] = $0 })
+    }
+}
+
+/// Aiming by moving the controller: for every one that has motion. Off unless the player tries it.
+private struct GyroPanel: View {
+    @EnvironmentObject var model: Model
+    @EnvironmentObject var switchPad: SwitchPad
+    @State private var ready = false
+
+    var body: some View {
+        Panel {
+            Text("Experiment").font(.caption).foregroundStyle(Theme.orange)
+            Row(title: "Gyro aiming", detail: "Tilt and turn a controller that has motion sensors to aim. It’s rough: the picture can look grainy while it turns the view. The right stick always goes first. Keep VIceMac open while you play.") {
+                Picker("Gyro aiming", selection: $switchPad.settings.gyro) { ForEach(PadSettings.Gyro.allCases) { Text($0.rawValue).tag($0) } }
+                    .pickerStyle(.segmented).labelsHidden().fixedSize()
+            }
+            if switchPad.settings.gyro != .off {
+                if !switchPad.settings.on, switchPad.moving == nil { Text("No controller with motion sensors is connected.").foregroundStyle(Theme.soft) }
+                if ready, !model.options.useMods {
+                    Row(title: "Mods are off", detail: "The part that turns the camera is a mod, so it needs “Use mods”.") { Button("Turn On Mods") { model.options.useMods = true }.disabled(model.running) }
+                }
+                if !ready {
+                    Row(title: "One more part for the gyro", detail: "ViceHook \(WorldMod.hookVersion), a free script hook other people made, turns the camera. VIceMac downloads it from GitHub, 24 MB, and checks it.\(model.running ? " Close the game first." : "")") {
+                        if model.gettingHook { ProgressView().controlSize(.small) } else { Button("Set Up") { model.setUpWorld() }.disabled(model.running) }
+                    }
+                }
+                Row(title: "Gyro speed", detail: "\(switchPad.settings.speed.formatted(.number.precision(.fractionLength(1))))° of view for each degree you turn") {
+                    Slider(value: $switchPad.settings.speed, in: 0.5...5).frame(width: 220).accessibilityLabel("Gyro speed")
+                }
+                Switch(title: "Flip up and down", detail: "Tilting the front up looks down.", on: $switchPad.settings.flipVertical)
+            }
+        }
+        .task { while !Task.isCancelled { ready = WorldMod.ready(); try? await Task.sleep(for: .seconds(1)) } }
     }
 }
 

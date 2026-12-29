@@ -25,15 +25,21 @@ Free. Apple silicon, macOS 15 or later. [All releases](https://github.com/eduard
 
 **Sets everything up.** Rosetta 2, WinMac and its engine are installed for you. When a new WinMac comes out, VIceMac shows what changed, backs up your saves and updates it when you click. It also tells you when there's a new VIceMac.
 
-**Makes the picture yours.** Switch between Balanced, Smooth, Best looking and On battery, or save your own profile. Choose Series S or Series X graphics, resolution, sharpness, ray tracing, FSR 4, frame generation, HDR and a frame rate limit.
+**Makes the picture yours.** Switch between Balanced, Smooth, Best looking and On battery, or save your own profile. Choose Series S or Series X graphics or the PS5 Pro look, resolution, sharpness, ray tracing, FSR 4, frame generation, HDR and a frame rate limit.
 
-**Lets you play your way.** Change every key and mouse button, bring in a `bindings.ini` from VODKA, and choose which controller buttons the game shows.
+**Changes the world while you play.** Pick the weather, the time of day or a colour look on the Enhanced page, and the running game follows within a second. You can also play in first person, bring the rain back and skip the intro films.
+
+**Lets you play your way.** Change every key and mouse button, bring in a `bindings.ini` from VODKA, and choose which controller buttons the game shows. Play with a Switch 2 Pro Controller, which macOS doesn't support by itself.
 
 **Looks after your saves.** They are backed up before every start, and you can go back to any backup. Saves from VODKA can be imported.
 
+**Starts fresh when you want.** WinMac leaves the prepared graphics of older versions behind. Clean Up on the Setup page removes those, or all of them if the game got slower after an update. Your saves, settings and mods stay.
+
 **Explains crashes.** If the game closes with an error, VIceMac reads the log and suggests fixes to try, many of them one click away.
 
-**Goes deeper if you want.** Add `.asi`, `.dll` and Lua mods, or search every switch WinMac offers, each with an explanation.
+**Lets you try another port.** Choose Florida Driving Sim at the top left. VIceMac installs it, keeps it up to date, backs up its saves and opens it. If you already play with WinMac, its first setup is mostly filled in for you. Its own app prepares the graphics, starts the game and has its own picture settings. It needs macOS 26 or newer.
+
+**Goes deeper if you want.** Add `.asi`, `.dll` and Lua mods, or search every switch WinMac offers, each with an explanation. Gyro aiming is there to try too, as an experiment.
 
 <table>
   <tr>
@@ -67,14 +73,14 @@ If you'd rather not open a downloaded app, [build it yourself](#build-it-yoursel
 ## What you need
 
 - A Mac with Apple silicon and macOS 15 or later
-- 16 GB of memory. Series X graphics are best with more than 24 GB
+- 16 GB of memory. On these Macs VIceMac turns on WinMac’s 16 GB settings by itself. Series X graphics are best with more than 24 GB
 - About 4 GB for the engine, plus room for graphics files that grow as you play
 - Your own copy of the game
 
 ## Questions
 
 **How well does it run?**
-That depends on your Mac and settings. WinMac does the heavy lifting and is still in development, so expect rough edges. Start with Balanced, then try Smooth if you want more speed.
+That depends on your Mac and settings. WinMac does the heavy lifting and is still in development, so expect rough edges. Start with Balanced, then try Smooth if you want more speed. Ray tracing starts off on M1 to M4 and on Macs with 16 GB, because it costs many frames there. You can turn it on under Picture.
 
 **Why does the first start take so long?**
 WinMac prepares the game's graphics for your Mac. It happens again after some picture changes and updates. **Prepare Graphics** on the Setup page does it ahead of time.
@@ -106,13 +112,15 @@ This puts VIceMac in Applications. `bash tests/check.sh` runs the checks, and `b
 - `Sources/Model.swift`: settings, starting the game, reading its log, saves and backups
 - `Sources/Profiles.swift`, `Crash.swift`, `Storage.swift`: profiles, crash help, and the check of the game's files
 - `Sources/Keys.swift`, `Knobs.swift`, `Mods.swift`, `SaveImport.swift`, `Pad.swift`: keys, advanced switches, mods, save import and controllers
+- `Sources/World.swift`: the live weather, time and colours, and the small Lua mod behind them
+- `Sources/Florida.swift`, `FloridaPages.swift`: Florida Driving Sim, the other port
 - `Sources/App.swift`, `Panels.swift` and the `*Page.swift` files: the window and its pages
 
 `tests/check.sh install` and `tests/check.sh update` run the real download, in the folders that `VICEMAC_WINMAC` and `VICEMAC_SUPPORT` name.
 
 </details>
 
-VIceMac is under the [MIT licence](LICENSE). WinMac has its own.
+VIceMac is under the [MIT licence](LICENSE). WinMac and [Florida Driving Sim](https://codeberg.org/RobinWithoutBatman/florida-driving-sim) have their own. The live weather, time and colours run on [ViceHook](https://github.com/0x000NULL/vicehook) (MIT), which VIceMac downloads when you set them up. Switch 2 Pro Controller support builds on what [Switch 2 Mac](https://github.com/vizzerx/switch-2-mac) and [SDL](https://github.com/libsdl-org/SDL) found out ([notices](LICENSE-THIRD-PARTY)).
 
 ---
 

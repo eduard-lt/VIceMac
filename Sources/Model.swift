@@ -13,6 +13,11 @@ enum Paths {
         return env["DEVELOPER_DIR"] == nil && FileManager.default.fileExists(atPath: dir) ? ["DEVELOPER_DIR": dir] : [:]
     }
     static let backups = support.appendingPathComponent("VIceMacBackups")
+    /// The FSR 4 package WinMac was set up with. Its name ends in its version.
+    static var fsr: URL? {
+        ((try? FileManager.default.contentsOfDirectory(at: support, includingPropertiesForKeys: nil)) ?? []).filter { $0.lastPathComponent.hasPrefix("fsr4-native-macos") }
+            .max { $0.lastPathComponent.compare($1.lastPathComponent, options: .numeric) == .orderedAscending }
+    }
     static let log = winmac.appendingPathComponent("bench-logs/vicemac.log")
     static var saves: URL {
         // tools/macos/saves-folder.sh records a moved saves folder in this file.
@@ -33,22 +38,42 @@ enum Lighting: String, Codable, CaseIterable, Identifiable {
                       : "Skips ray tracing. Lighter on the Mac, but skies can glare and nights look flat."
     }
     var symbol: String { self == .rays ? "sun.haze.fill" : "bolt.fill" }
+
+    /// Where a new player starts. As WinMac advises: rays from M5 on, and only with more than 16 GB. An unknown chip starts without.
+    static func standard(chip: String = macChip, memoryGB: Int = Options.macMemoryGB) -> Lighting {
+        let words = chip.split(separator: " ")
+        guard words.count > 1, words[0] == "Apple", words[1].first == "M", let generation = Int(words[1].dropFirst()) else { return .fill }
+        return generation >= 5 && !Options.smallMemory(memoryGB) ? .rays : .fill
+    }
+    /// Such as "Apple M3 Pro".
+    static let macChip: String = {
+        var size = 0
+        guard sysctlbyname("machdep.cpu.brand_string", nil, &size, nil, 0) == 0, size > 0 else { return "" }
+        var text = [CChar](repeating: 0, count: size)
+        return sysctlbyname("machdep.cpu.brand_string", &text, &size, nil, 0) == 0 ? String(cString: text) : ""
+    }()
 }
 
 /// Which console's version of the game runs.
 enum Console: String, Codable, CaseIterable, Identifiable {
-    case seriesS = "series-s", seriesX = "series-x"
+    /// WinMac has no console called PS5 Pro. It is Series X with WINMAC_PRO_LOOK on top.
+    case seriesS = "series-s", seriesX = "series-x", ps5Pro = "ps5-pro"
     var id: String { rawValue }
-    var title: String { self == .seriesS ? "Series S" : "Series X" }
+    var title: String { switch self { case .seriesS: "Series S"; case .seriesX: "Series X"; case .ps5Pro: "PS5 Pro look" } }
     var detail: String {
-        self == .seriesS ? "The game’s lighter graphics. Faster, and the one WinMac is tested with most."
-                         : "The game’s richer graphics. Much slower, and best with more than 24 GB of memory."
+        switch self {
+        case .seriesS: "The game’s lighter graphics. Faster, and the one WinMac is tested with most."
+        case .seriesX: "The game’s richer graphics. Much slower, and best with more than 24 GB of memory."
+        case .ps5Pro: "Series X with shadows, water, hair, textures and reflections turned up. The slowest, and new in WinMac."
+        }
     }
-    var symbol: String { self == .seriesS ? "hare.fill" : "tv.fill" }
+    var symbol: String { switch self { case .seriesS: "hare.fill"; case .seriesX: "tv.fill"; case .ps5Pro: "sparkles.tv.fill" } }
+    /// WinMac offers the PS5 Pro look from 24 GB of memory.
+    static func offered(memoryGB: Int = Int(ProcessInfo.processInfo.physicalMemory >> 30)) -> [Console] { memoryGB >= 24 ? allCases : [.seriesS, .seriesX] }
     var standard: Resolution { self == .seriesS ? .p1080 : .p1440 }
     /// Series S holds 1920x1080 at most, except in the MacBook's 16:10 shape, which WinMac draws another way.
     func resolutions(fill: Bool) -> [Resolution] {
-        switch self { case .seriesS: fill ? [.p720, .p1080, .p1440] : [.p720, .p1080]; case .seriesX: Resolution.allCases }
+        switch self { case .seriesS: fill ? [.p720, .p1080, .p1440] : [.p720, .p1080]; case .seriesX, .ps5Pro: Resolution.allCases }
     }
 }
 
@@ -77,9 +102,9 @@ enum Sharpness: String, Codable, CaseIterable, Identifiable {
 }
 
 enum Prompts: String, Codable, CaseIterable, Identifiable {
-    case playstation, xbox, keyboard, auto
+    case playstation, xbox, nintendo, keyboard, auto
     var id: String { rawValue }
-    var title: String { switch self { case .playstation: "PlayStation"; case .xbox: "Xbox"; case .keyboard: "Keyboard"; case .auto: "Automatic" } }
+    var title: String { switch self { case .playstation: "PlayStation"; case .xbox: "Xbox"; case .nintendo: "Nintendo"; case .keyboard: "Keyboard"; case .auto: "Automatic" } }
 }
 
 enum AppIcon: String, Codable, CaseIterable, Identifiable {
@@ -91,7 +116,7 @@ enum AppIcon: String, Codable, CaseIterable, Identifiable {
 struct Options: Codable, Equatable {
     var icon = AppIcon.launcher
     var console = Console.seriesS
-    var lighting = Lighting.rays
+    var lighting = Lighting.standard()
     /// Raised when defaults change in a way older saved settings should pick up once.
     var revision = 2
     var sharpness = Sharpness.sharp
@@ -112,10 +137,20 @@ struct Options: Codable, Equatable {
     var cleanEdges = false
     var lampFix = false
     var counter = true
+    var darkEdges = true
+    var aimVignette = true
+    var firstPerson = false
+    /// Degrees. Nil keeps the game's own.
+    var firstPersonFOV: Int?
+    /// WinMac's rain while roaming, drawn after upscaling so it stays visible.
+    var rainFix = false
+    var skipIntro = false
     var prompts = Prompts.playstation
     var vibration = true
     var autoBackup = true
     var autoUpdateCheck = true
+    /// WinMac's own switches for Macs with 16 GB. Does nothing on bigger ones.
+    var memorySaver = true
     /// WinMac switches set on the Advanced page. They win over everything above.
     var extra: [String: String] = [:]
     var useExtra = true
@@ -134,8 +169,11 @@ struct Options: Codable, Equatable {
         hdr = get(.hdr, hdr); fsr4 = get(.fsr4, fsr4); viewDistance = get(.viewDistance, viewDistance)
         depthOfField = get(.depthOfField, depthOfField); vignette = get(.vignette, vignette); heatHaze = get(.heatHaze, heatHaze)
         cleanEdges = get(.cleanEdges, cleanEdges); lampFix = get(.lampFix, lampFix); counter = get(.counter, counter)
+        darkEdges = get(.darkEdges, darkEdges); aimVignette = get(.aimVignette, aimVignette); rainFix = get(.rainFix, rainFix)
+        firstPerson = get(.firstPerson, firstPerson); firstPersonFOV = get(.firstPersonFOV, firstPersonFOV); skipIntro = get(.skipIntro, skipIntro)
         prompts = get(.prompts, prompts); vibration = get(.vibration, vibration); autoBackup = get(.autoBackup, autoBackup)
         autoUpdateCheck = get(.autoUpdateCheck, autoUpdateCheck)
+        memorySaver = get(.memorySaver, memorySaver)
         extra = get(.extra, extra); useExtra = get(.useExtra, useExtra); useMods = get(.useMods, useMods)
         icon = get(.icon, icon); game = get(.game, game); motionBlur = get(.motionBlur, motionBlur)
         // Revision 2: less ghosting, cleaner edges, and the game's own vibration.
@@ -178,12 +216,21 @@ struct Options: Codable, Equatable {
         }
     }
 
+    static let macMemoryGB = Int(ProcessInfo.processInfo.physicalMemory >> 30)
+    /// WinMac's own app uses its 16 GB set up to here.
+    static func smallMemory(_ gb: Int = macMemoryGB) -> Bool { gb <= 16 }
+
+    /// Series S in 16:10 gets Series X's picture memory, about 1.3 GB more, even in 720p (WinMac #674).
+    var wideCostsMemory: Bool {
+        console == .seriesS && fillScreen && !(useExtra && ["WINMAC_OUTPUT", "WINMAC_CONSOLE", "WINMAC_SERIES_S_POOLS"].contains { extra[$0] != nil })
+    }
+
     /// The switches WinMac's launch script understands.
-    func switches(fsrInstalled: Bool) -> [String: String] {
+    func switches(fsrInstalled: Bool, memoryGB: Int = macMemoryGB) -> [String: String] {
         var e = [
             "RAYS": lighting == .rays ? "1" : "0",
             "WINMAC_UPSCALER_MODE": sharpness.rawValue,
-            "WINMAC_CONSOLE": console.rawValue,
+            "WINMAC_CONSOLE": (console == .ps5Pro ? Console.seriesX : console).rawValue,
             "WINMAC_OUTPUT": "\(picture.size(fill: fillScreen).width)x\(picture.size(fill: fillScreen).height)",
             "WINMAC_METALFX_FG": frameGeneration ? "1" : "0",
             "WINMAC_HDR": hdr ? "1" : "0",
@@ -196,12 +243,22 @@ struct Options: Codable, Equatable {
             "WINMAC_METALFX_TEMPORAL_CLAMP": cleanEdges ? "1" : "0",
             "WINMAC_CONSERVATIVE_GRID": lampFix ? "1" : "0",
             "WINMAC_METAL_FPS_OVERLAY": counter ? "1" : "0",
+            "WINMAC_DARK_EDGES": darkEdges ? "1" : "0",
+            "WINMAC_AIM_VIGNETTE": aimVignette ? "1" : "0",
+            "WINMAC_FIRST_PERSON": firstPerson ? "1" : "0",
             "WINMAC_PROMPTS": prompts.rawValue,
             "WINMAC_PAD_RUMBLE": vibration ? "1" : "0",
             "WINMAC_PREWARM_WINDOW": "0",
+            // SDL reads a Nintendo controller by its letters, WinMac's Nintendo pictures go by place. With these on both go by place.
+            "SDL_GAMECONTROLLER_USE_BUTTON_LABELS": prompts == .nintendo ? "0" : "1",
         ]
+        if console == .ps5Pro { e["WINMAC_PRO_LOOK"] = "1" }
         if frameLimit != 30 { e["WINMAC_FRAME_RATE"] = String(frameLimit) }
+        if let firstPersonFOV { e["WINMAC_FIRST_PERSON_FOV"] = String(firstPersonFOV) }
+        if rainFix { e["WINMAC_RAIN_FIX"] = "1"; e["WINMAC_RAIN_LAYER"] = "1" }
+        if skipIntro { e["WINMAC_SKIP_MOVIES"] = "all" }
         if lighting == .rays { e["WINMAC_CONES_SMOOTH"] = "1" }
+        if memorySaver, Self.smallMemory(memoryGB) { e["WINMAC_SET"] = "16gb" }
         if useMods { e["WINMAC_MODS_DIR"] = Mod.windowsFolder }
         if useExtra { e.merge(extra) { $1 } }
         return e
@@ -268,6 +325,14 @@ struct Backup: Identifiable, Equatable {
 @MainActor
 final class Model: ObservableObject {
     @Published var options: Options { didSet { UserDefaults.standard.set(try? JSONEncoder().encode(options), forKey: "options") } }
+    /// Kept apart from the options, so a profile never changes the weather.
+    @Published var world: World {
+        didSet {
+            UserDefaults.standard.set(try? JSONEncoder().encode(world), forKey: "world")
+            if WorldMod.ready() { do { try WorldMod.write(world) } catch { message = "The change couldn’t reach the game: \(error.localizedDescription)" } }
+        }
+    }
+    @Published var gettingHook = false
     @Published var activity = Activity.idle
     @Published var message: String?
     @Published var backups: [Backup] = []
@@ -286,6 +351,7 @@ final class Model: ObservableObject {
     @Published var game = GameCheck.complete
     @Published var free: Int64?
     @Published var storage: Storage?
+    @Published var clearing = false
     private var quitting = false
     private var timer: Timer?
     private var startedAt = Date.distantPast
@@ -294,6 +360,7 @@ final class Model: ObservableObject {
 
     init() {
         options = UserDefaults.standard.data(forKey: "options").flatMap { try? JSONDecoder().decode(Options.self, from: $0) } ?? Options()
+        world = UserDefaults.standard.data(forKey: "world").flatMap { try? JSONDecoder().decode(World.self, from: $0) } ?? World()
         profiles = UserDefaults.standard.data(forKey: "profiles").flatMap { try? JSONDecoder().decode([Profile].self, from: $0) } ?? []
         game = GameCheck.look(options.game)
         refresh()
@@ -323,6 +390,25 @@ final class Model: ObservableObject {
         let folder = options.game
         let found = await Task.detached { Storage.measure(game: folder) }.value
         if folder == options.game { storage = found }
+    }
+
+    /// Gets ViceHook if it isn't there, and puts VIceMac's mod beside it.
+    func setUpWorld() {
+        guard !gettingHook, !running else { return }
+        gettingHook = true
+        let world = world
+        Task {
+            defer { gettingHook = false }
+            do {
+                if !WorldMod.hooked() {
+                    let zip = try await WorldMod.download()
+                    defer { try? FileManager.default.removeItem(at: zip) }
+                    try await Task.detached { try WorldMod.add(zip) }.value
+                }
+                try WorldMod.place(world)
+                options.useMods = true
+            } catch { message = error.localizedDescription }
+        }
     }
 
     // MARK: Profiles
@@ -396,12 +482,27 @@ final class Model: ObservableObject {
 
     // MARK: Playing
 
+    func clearGraphics(everything: Bool) {
+        guard !clearing else { return }
+        guard !running, !Self.gameRunning() else { message = "Close the game first."; return }
+        clearing = true
+        Task {
+            let failed = await Task.detached { () -> String? in do { try Storage.clear(everything: everything); return nil } catch { return error.localizedDescription } }.value
+            clearing = false
+            if let failed { message = "Some prepared graphics couldn’t be removed: \(failed)" }
+            await measure()
+        }
+    }
+
     /// Starts the game. With `prepareOnly` WinMac translates the game's shaders and stops there, so the first real start is quick.
     func play(prepareOnly: Bool = false) {
         guard !running else { return }
+        if clearing { message = "The prepared graphics are being removed. Try again in a moment."; return }
         if let problem { message = problem; return }
         if Self.gameRunning() { message = "The game is already open."; poll(); return }
+        if Florida.running() { message = "Close Florida Driving Sim first. Two copies of the game don’t fit on one Mac."; return }
         if !prepareOnly, options.autoBackup, lastSave != nil, !backUp(automatic: true) { return }
+        if options.useMods, WorldMod.ready() { try? WorldMod.place(world) }
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/bash")
         p.arguments = [Paths.winmac.appendingPathComponent("tools/macos/repro-native.sh").path, options.executable.path]

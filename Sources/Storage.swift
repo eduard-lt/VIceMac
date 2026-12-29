@@ -66,6 +66,25 @@ struct Storage: Equatable {
         ].filter { FileManager.default.fileExists(atPath: $0.url.path) })
     }
 
+    /// What earlier WinMac versions prepared. A new shader translator or Apple converter starts a new folder in these two.
+    /// Folders of the current converter (the -c part of the name) all stay: some settings have their own.
+    static func leftovers(in cache: URL = graphics) -> [URL] {
+        ["metal", "shaders"].flatMap { kind -> [URL] in
+            let all = (try? FileManager.default.contentsOfDirectory(at: cache.appendingPathComponent(kind), includingPropertiesForKeys: [.contentModificationDateKey, .isDirectoryKey])) ?? []
+            func date(_ u: URL) -> Date { (try? u.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast }
+            func maker(_ u: URL) -> String { let n = u.lastPathComponent; return n.range(of: "-c[0-9a-f]{16}", options: .regularExpression).map { String(n[$0]) } ?? n }
+            let folders = all.filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true }
+            guard let newest = folders.max(by: { date($0) < date($1) }) else { return [] }
+            return folders.filter { maker($0) != maker(newest) }
+        }
+    }
+
+    /// Removes prepared graphics. WinMac makes again what it misses. Nothing else is in this folder.
+    static func clear(everything: Bool, in cache: URL = graphics) throws {
+        let fm = FileManager.default
+        for url in everything ? try fm.contentsOfDirectory(at: cache, includingPropertiesForKeys: nil) : leftovers(in: cache) { try fm.removeItem(at: url) }
+    }
+
     /// The space a folder takes on the disk. du counts what is really used, and leaves links alone.
     static func size(_ folder: URL) -> Int64 {
         let out = Model.shell("/usr/bin/du", ["-skx", folder.path]).output

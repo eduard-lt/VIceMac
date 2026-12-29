@@ -51,9 +51,11 @@ struct Glyph: View {
     enum Key: String { case a, b, x, y, l1, r1, l2, r2, l3, r3, view, menu, up, down, left, right, sticks }
     let key: Key
     let sony: Bool
+    var nintendo = false
 
     var name: String {
-        switch key {
+        if nintendo, let own = [Key.a: "B", .b: "A", .x: "Y", .y: "X", .l1: "L", .r1: "R", .l2: "ZL", .r2: "ZR", .view: "−", .menu: "+"][key] { return own }
+        return switch key {
         case .a: sony ? "Cross" : "A"
         case .b: sony ? "Circle" : "B"
         case .x: sony ? "Square" : "X"
@@ -75,7 +77,8 @@ struct Glyph: View {
     }
 
     private var face: (symbol: String?, color: Color)? {
-        switch key {
+        if nintendo, [.a, .b, .x, .y].contains(key) { return (nil, .white) }
+        return switch key {
         case .a: sony ? ("xmark", Color(red: 0.55, green: 0.70, blue: 0.98)) : (nil, Color(red: 0.45, green: 0.80, blue: 0.40))
         case .b: sony ? ("circle", Color(red: 1.0, green: 0.45, blue: 0.45)) : (nil, Color(red: 0.95, green: 0.38, blue: 0.35))
         case .x: sony ? ("square", Color(red: 0.95, green: 0.60, blue: 0.85)) : (nil, Color(red: 0.35, green: 0.62, blue: 0.98))

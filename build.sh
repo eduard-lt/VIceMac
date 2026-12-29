@@ -15,6 +15,7 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 swift icon.swift "$work/icon.iconset"
 iconutil -c icns "$work/icon.iconset" -o "$app/Contents/Resources/AppIcon.icns"
 cp Info.plist "$app/Contents/Info.plist"
+cp LICENSE-THIRD-PARTY "$app/Contents/Resources/"
 mv -f "$work/VIceMac" "$app/Contents/MacOS/VIceMac"
 # An icon chosen in the app can't be signed. The app puts it back when it opens.
 rm -f "$app/Icon"$'\r'; xattr -d com.apple.FinderInfo "$app" 2>/dev/null || true

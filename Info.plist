@@ -11,4 +11,5 @@
 <key>LSMinimumSystemVersion</key><string>15.0</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.games</string>
 <key>NSHighResolutionCapable</key><true/>
+<key>NSBluetoothAlwaysUsageDescription</key><string>VIceMac connects to your Switch 2 Pro Controller, so you can play with it.</string>
 </dict></plist>

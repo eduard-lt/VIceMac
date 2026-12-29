@@ -24,6 +24,7 @@ struct CrashHelp: Identifiable {
         var free: Int64?
         var fsr = false
         var mods: [String] = []
+        var memoryGB = Options.macMemoryGB
         var macOS = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
     }
 
@@ -39,7 +40,7 @@ struct CrashHelp: Identifiable {
         let extraOff = Tip(text: "Start once without your \(o.extra.count) advanced setting\(o.extra.count == 1 ? "" : "s").", button: "Pause Them") { $0.useExtra = false }
         func suspects() { if o.useMods { tips.append(modsOff) }; if o.useExtra, !o.extra.isEmpty { tips.append(extraOff) } }
         func lighter() {
-            if o.console == .seriesX { tips.append(Tip(text: "Use the Series S version. It needs much less memory.", button: "Use Series S") { $0.console = .seriesS; $0.resolution = nil }) }
+            if o.console != .seriesS { tips.append(Tip(text: "Use the Series S version. It needs much less memory.", button: "Use Series S") { $0.console = .seriesS; $0.resolution = nil }) }
             else if o.picture == .p1440 { tips.append(Tip(text: "Lower the resolution to 1080p.", button: "Use 1080p") { $0.resolution = .p1080 }) }
         }
 
@@ -64,6 +65,8 @@ struct CrashHelp: Identifiable {
             return done("A mod crashed the game", "The error happened inside \(mod).")
         }
         if said("commit limit reached", "heap is out of memory", "allocator refused", "no Metal buffer for a step of the arena") {
+            if !o.memorySaver, Options.smallMemory(run.memoryGB) { tips.append(Tip(text: "Turn on memory saving for 16 GB Macs.", button: "Turn On") { $0.memorySaver = true }) }
+            if o.wideCostsMemory { tips.append(Tip(text: "Turn off “Fill the MacBook screen”. It needs about 1.3 GB more, even in 720p.", button: "Turn Off") { $0.fillScreen = false }) }
             lighter()
             tips.append(Tip(text: "Close other big apps, such as browsers, before you play."))
             suspects()

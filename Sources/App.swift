@@ -16,9 +16,11 @@ struct VIceMacApp: App {
     @StateObject private var model = Model()
     @StateObject private var pads = Pads()
     @StateObject private var installer = Installer()
+    @StateObject private var florida = Florida()
+    @StateObject private var switchPad = SwitchPad()
     var body: some Scene {
         Window("VIceMac", id: "main") {
-            Root().environmentObject(model).environmentObject(pads).environmentObject(installer)
+            Root().environmentObject(model).environmentObject(pads).environmentObject(installer).environmentObject(switchPad).environmentObject(florida)
                 .frame(minWidth: 960, minHeight: 640)
                 .preferredColorScheme(.dark).tint(Theme.pink)
         }
@@ -35,22 +37,29 @@ struct VIceMacApp: App {
 }
 
 enum Page: String, CaseIterable, Identifiable {
-    case play = "Play", picture = "Picture", advanced = "Advanced", keyboard = "Keyboard", controller = "Controller", mods = "Mods", saves = "Saves", setup = "Setup"
+    case play = "Play", picture = "Picture", enhanced = "Enhanced", advanced = "Advanced", keyboard = "Keyboard", controller = "Controller", mods = "Mods", saves = "Saves", setup = "Setup"
     var id: String { rawValue }
+    /// Florida Driving Sim has its own settings, so only these are left.
+    static func pages(for port: Port) -> [Page] { port == .winmac ? allCases : [.play, .saves, .setup] }
     var symbol: String {
-        switch self { case .play: "play.fill"; case .picture: "sparkles.tv"; case .advanced: "slider.horizontal.3"; case .keyboard: "keyboard.fill"; case .controller: "gamecontroller.fill"; case .mods: "puzzlepiece.extension.fill"; case .saves: "externaldrive.fill"; case .setup: "wrench.and.screwdriver.fill" }
+        switch self { case .play: "play.fill"; case .picture: "sparkles.tv"; case .enhanced: "cloud.sun.fill"; case .advanced: "slider.horizontal.3"; case .keyboard: "keyboard.fill"; case .controller: "gamecontroller.fill"; case .mods: "puzzlepiece.extension.fill"; case .saves: "externaldrive.fill"; case .setup: "wrench.and.screwdriver.fill" }
     }
 }
 
 struct Root: View {
+    /// Something new on the Setup page of the port in use.
+    private var news: Bool { installer.newApp != nil || (port == .florida ? florida.available != nil : installer.available != nil) }
     @EnvironmentObject var model: Model
     @EnvironmentObject var installer: Installer
+    @EnvironmentObject var florida: Florida
+    @AppStorage("port") private var port = Port.winmac
     // VICEMAC_PAGE opens a given page, for checking the layout.
     @State private var page = Page(rawValue: Paths.env["VICEMAC_PAGE"] ?? "") ?? .play
     var body: some View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 4) {
-                ForEach(Page.allCases) { p in
+                PortPicker(port: $port).padding(.bottom, 8)
+                ForEach(Page.pages(for: port)) { p in
                     Button { page = p } label: {
                         Label { Text(p.rawValue) } icon: { Image(systemName: p.symbol).frame(width: 22) }
                             .font(.system(size: 14, weight: page == p ? .semibold : .regular))
@@ -58,7 +67,7 @@ struct Root: View {
                             .padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
                             .background(page == p ? Theme.well : .clear, in: RoundedRectangle(cornerRadius: 9))
                             .overlay(alignment: .trailing) {
-                                if p == .setup, installer.available != nil || installer.newApp != nil { Circle().fill(Theme.pink).frame(width: 8).padding(.trailing, 12).accessibilityLabel("Update available") }
+                                if p == .setup, news { Circle().fill(Theme.pink).frame(width: 8).padding(.trailing, 12).accessibilityLabel("Update available") }
                             }
                             .contentShape(Rectangle())
                     }.buttonStyle(.plain).accessibilityAddTraits(page == p ? .isSelected : [])
@@ -72,29 +81,37 @@ struct Root: View {
             }
             .padding(.top, 52).padding(12).frame(width: 178).background(Theme.night)
             Group {
-                switch page {
+                if port == .florida {
+                    switch page {
+                    case .saves: FloridaSavesPage()
+                    case .setup: FloridaSetupPage(page: $page)
+                    default: FloridaPlayPage(page: $page)
+                    }
+                } else { switch page {
                 case .play: PlayPage(page: $page)
                 case .picture: PicturePage()
+                case .enhanced: EnhancedPage()
                 case .advanced: AdvancedPage()
                 case .keyboard: KeyboardPage()
                 case .controller: ControllerPage()
                 case .mods: ModsPage()
                 case .saves: SavesPage()
                 case .setup: SetupPage(page: $page)
-                }
+                } }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(Theme.night).ignoresSafeArea()
         .task {
             model.restoreIcon()
             // A Mac that can't play yet starts where that gets fixed.
-            if model.problem != nil, Paths.env["VICEMAC_PAGE"] == nil { page = .setup }
+            if port == .winmac ? model.problem != nil : florida.app == nil, Paths.env["VICEMAC_PAGE"] == nil { page = .setup }
             await installer.look()
-            if model.options.autoUpdateCheck { installer.check(); installer.checkApp() }
+            if model.options.autoUpdateCheck { installer.check(); installer.checkApp(); florida.check() }
         }
+        .onChange(of: port) { if !Page.pages(for: port).contains(page) { page = .play } }
         .onChange(of: model.options.game) { model.restoreIcon() }
-        .onChange(of: installer.appResult) { if installer.appResult != nil { page = .setup } }
-        .onChange(of: installer.checkResult) { if installer.checkResult != nil { page = .setup } }
+        .onChange(of: installer.appResult) { if installer.appResult != nil { port = .winmac; page = .setup } }
+        .onChange(of: installer.checkResult) { if installer.checkResult != nil { port = .winmac; page = .setup } }
         .sheet(isPresented: $model.showCrash) { if let crash = model.crash { CrashSheet(crash: crash).preferredColorScheme(.dark).tint(Theme.pink) } }
         .alert("VIceMac", isPresented: Binding(get: { model.message != nil }, set: { if !$0 { model.message = nil } })) {
             Button("OK") {}
@@ -102,10 +119,32 @@ struct Root: View {
                 Button("Show Log") { NSWorkspace.shared.activateFileViewerSelecting([Paths.log]) }
             }
         } message: { Text(model.message ?? "") }
+        .background {
+            Color.clear.alert("Florida Driving Sim", isPresented: Binding(get: { florida.message != nil }, set: { if !$0 { florida.message = nil } })) { Button("OK") {} } message: { Text(florida.message ?? "") }
+        }
     }
 }
 
 // MARK: Play
+
+/// The splash picture from the player's own copy of the game, read from its folder.
+struct GameArt: View {
+    @EnvironmentObject var model: Model
+    @State private var art: NSImage?
+    var body: some View {
+        GeometryReader { g in
+            ZStack {
+                LinearGradient(colors: [Theme.pink, Theme.orange, Theme.night], startPoint: .topTrailing, endPoint: .bottomLeading)
+                if let art { Image(nsImage: art).resizable().aspectRatio(contentMode: .fill).frame(width: g.size.width, height: g.size.height) }
+            }
+            .frame(width: g.size.width, height: g.size.height).clipped()
+            .overlay(LinearGradient(colors: [.clear, Theme.night], startPoint: .init(x: 0.5, y: 0.86), endPoint: .bottom))
+        }
+        .accessibilityHidden(true)
+        .onAppear { art = NSImage(contentsOf: model.options.artwork) }
+        .onChange(of: model.options.game) { art = NSImage(contentsOf: model.options.artwork) }
+    }
+}
 
 struct PlayPage: View {
     @EnvironmentObject var model: Model
@@ -113,7 +152,6 @@ struct PlayPage: View {
     @EnvironmentObject var installer: Installer
     @Binding var page: Page
     @State private var confirmQuit = false
-    @State private var art: NSImage?
 
     var status: (String, String) {
         switch model.activity {
@@ -131,15 +169,7 @@ struct PlayPage: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // The splash picture from the player's own copy of the game, read from its folder.
-            GeometryReader { g in
-                ZStack {
-                    LinearGradient(colors: [Theme.pink, Theme.orange, Theme.night], startPoint: .topTrailing, endPoint: .bottomLeading)
-                    if let art { Image(nsImage: art).resizable().aspectRatio(contentMode: .fill).frame(width: g.size.width, height: g.size.height) }
-                }
-                .frame(width: g.size.width, height: g.size.height).clipped()
-                .overlay(LinearGradient(colors: [.clear, Theme.night], startPoint: .init(x: 0.5, y: 0.86), endPoint: .bottom))
-            }.accessibilityHidden(true)
+            GameArt()
             VStack(spacing: 18) {
                 HStack(alignment: .center, spacing: 20) {
                     VStack(alignment: .leading, spacing: 4) {
@@ -179,8 +209,7 @@ struct PlayPage: View {
                 }
             }.padding(.horizontal, 28).padding(.top, 14).padding(.bottom, 26)
         }
-        .onAppear { model.refresh(); art = NSImage(contentsOf: model.options.artwork) }
-        .onChange(of: model.options.game) { art = NSImage(contentsOf: model.options.artwork) }
+        .onAppear { model.refresh() }
     }
 
     func chip(_ symbol: String, _ text: String, _ target: Page) -> some View {
@@ -250,15 +279,21 @@ struct PicturePage: View {
             ProfilesPanel()
             Text("Console version").font(.headline)
             HStack(spacing: 14) {
-                ForEach(Console.allCases) { c in
+                ForEach(Console.offered()) { c in
                     card(c.symbol, c.title, c.detail, on: model.options.console == c) { if model.options.console != c { model.options.console = c; model.options.resolution = nil } }
                 }
+            }
+            if model.options.console == .ps5Pro, let old = installer.installed.winmac, Release.newer("0.1.20", than: old) {
+                note("WinMac \(old) doesn’t have the PS5 Pro look, so the game gets plain Series X. Update WinMac in Setup.")
             }
             Text("Lighting").font(.headline)
             HStack(spacing: 14) {
                 ForEach(Lighting.allCases) { l in
                     card(l.symbol, l.title, l.detail, on: model.options.lighting == l) { model.options.lighting = l }
                 }
+            }
+            if model.options.lighting == .rays, Lighting.standard() == .fill {
+                note("WinMac advises Simple on this Mac. Ray tracing costs many frames here.")
             }
             Panel {
                 Row(title: "Resolution", detail: resolutionHint) {
@@ -272,6 +307,12 @@ struct PicturePage: View {
                 }
                 fsr
                 Switch(title: "Fill the MacBook screen", detail: "Uses a 16:10 picture, so there are no black bars.", on: $model.options.fillScreen)
+                if Options.smallMemory() {
+                    if model.options.wideCostsMemory {
+                        note("On Series S this takes about 1.3 GB more memory, even in 720p. On a \(Options.macMemoryGB) GB Mac, turn it off if textures stay blurry or the game stutters.")
+                    }
+                    Switch(title: "Save memory", detail: "WinMac’s settings for 16 GB Macs. They free unused textures sooner and keep more recent ones ready.", on: $model.options.memorySaver)
+                }
                 Row(title: "Frame rate limit", detail: "The most frames the game may make. It doesn’t speed the game up: go above 30 only if your Mac already holds a steady 30.") {
                     Picker("Frame rate limit", selection: $model.options.frameLimit) { ForEach([30, 40, 60], id: \.self) { Text("\($0)").tag($0) } }
                         .pickerStyle(.segmented).labelsHidden().fixedSize()
@@ -332,7 +373,7 @@ struct PicturePage: View {
 
     private var resolutionHint: String {
         let size = model.options.picture.size(fill: model.options.fillScreen), now = "\(size.width) × \(size.height)."
-        if model.options.console == .seriesX { return "\(now) Higher is crisper and slower." }
+        if model.options.console != .seriesS { return "\(now) Higher is crisper and slower." }
         if !model.options.fillScreen { return "\(now) Series S can go up to 1440p when “Fill the MacBook screen” is on." }
         return model.options.picture == .p1440 ? "\(now) Crisper, and heavier. Set Sharpness to Fastest to keep most of the speed." : "\(now) 1440p is crisper and heavier."
     }
@@ -365,7 +406,8 @@ struct PicturePage: View {
 struct ControllerPage: View {
     @EnvironmentObject var model: Model
     @EnvironmentObject var pads: Pads
-    var sony: Bool { model.options.prompts == .playstation || (model.options.prompts != .xbox && pads.list.contains(where: \.sony)) }
+    @EnvironmentObject var switchPad: SwitchPad
+    var sony: Bool { model.options.prompts == .playstation || (![.xbox, .nintendo].contains(model.options.prompts) && pads.list.contains(where: \.sony)) }
 
     private let foot: [(Glyph.Key, String)] = [
         (.a, "Jump"), (.x, "Melee, climb"), (.b, "Crouch, reload"), (.y, "Get in a vehicle"),
@@ -378,7 +420,7 @@ struct ControllerPage: View {
     var body: some View {
         Scroller(title: "Controller") {
             Panel {
-                if pads.list.isEmpty {
+                if pads.list.isEmpty, !switchPad.settings.on {
                     Row(title: "No controller connected", detail: "Turn yours on, or pair it in Bluetooth settings.") {
                         Button("Bluetooth Settings") { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.BluetoothSettings")!) }
                     }
@@ -391,18 +433,49 @@ struct ControllerPage: View {
                         }
                     }
                 }
-                Divider()
-                Row(title: "Buttons shown in the game", detail: "PlayStation keeps its symbols on screen whichever controller you hold.") {
+                if !pads.list.isEmpty || !switchPad.settings.on { Divider() }
+                Row(title: "Buttons shown in the game", detail: "What you pick stays on screen whichever controller you hold.") {
                     Picker("Buttons shown in the game", selection: $model.options.prompts) { ForEach(Prompts.allCases) { Text($0.title).tag($0) } }
                         .pickerStyle(.segmented).labelsHidden().fixedSize()
                 }
                 Switch(title: "Vibration", detail: "The game’s own vibration. WinMac hasn’t tested it on PlayStation controllers, so turn it off if yours acts up.", on: $model.options.vibration)
             }
+            switchPanel
             map("On foot", foot)
             map("Driving", car)
             Text("Shows the game’s default button layout. If you change the layout inside the game, the game’s own menu is right.")
                 .font(.callout).foregroundStyle(Theme.soft)
-        }.onAppear { pads.read() }
+        }
+        .onAppear { pads.read() }
+    }
+
+    /// The plugin comes in through WinMac's mods.
+    private var padOn: Binding<Bool> {
+        Binding(get: { switchPad.settings.on }, set: { on in
+            switchPad.settings.on = on
+            if on { model.options.useMods = true; model.options.prompts = .nintendo }
+        })
+    }
+
+    @ViewBuilder private var switchPanel: some View {
+        // Stays while it is on, so it can always be turned off.
+        if model.options.prompts == .nintendo || switchPad.settings.on {
+            Panel {
+                Switch(title: "Switch 2 Pro Controller", detail: switchPad.status, on: padOn)
+                if switchPad.settings.on {
+                    if !model.options.useMods {
+                        Row(title: "Mods are off", detail: "The controller reaches the game through a small plugin, so it needs “Use mods”.") { Button("Turn On Mods") { model.options.useMods = true }.disabled(model.running) }
+                    }
+                    if switchPad.state == .connected { Row(title: "Vibration", detail: "A short rumble.") { Button("Test Vibration") { switchPad.test() } } }
+                    Divider()
+                    back("Left back button (GL)", $switchPad.settings.left)
+                    back("Right back button (GR)", $switchPad.settings.right)
+                }
+            }
+        }
+    }
+    private func back(_ title: String, _ choice: Binding<PadSettings.Back>) -> some View {
+        Row(title: title, detail: "Acts as") { Picker(title, selection: choice) { ForEach(PadSettings.Back.allCases) { Text($0.rawValue).tag($0) } }.labelsHidden().fixedSize() }
     }
 
     func map(_ title: String, _ rows: [(Glyph.Key, String)]) -> some View {
@@ -411,7 +484,7 @@ struct ControllerPage: View {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .leading), count: 3), alignment: .leading, spacing: 12) {
                 ForEach(rows, id: \.1) { key, action in
                     HStack(spacing: 12) {
-                        Glyph(key: key, sony: sony).frame(width: 74)
+                        Glyph(key: key, sony: sony, nintendo: model.options.prompts == .nintendo).frame(width: 74)
                         Text(action).fixedSize(horizontal: false, vertical: true)
                     }.accessibilityElement(children: .combine)
                 }
