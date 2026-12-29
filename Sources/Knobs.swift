@@ -13,7 +13,7 @@ struct Knob: Decodable, Identifiable, Equatable {
     /// The ones with a visible effect and little to break, in the order they are shown.
     static let goodToTry = ["WINMAC_TRAFFIC_DENSITY", "WINMAC_CROWD_DENSITY", "WINMAC_RAIN_FIX", "WINMAC_RAIN_LAYER", "WINMAC_WAIT_FOR_CULL",
                             "WINMAC_FRAME_RATE", "RAYS", "WINMAC_OUTPUT", "WINMAC_UPSCALER_MODE", "WINMAC_FSR4_MODE", "WINMAC_METALFX_SHARPNESS",
-                            "WINMAC_DARK_EDGES", "WINMAC_EXPOSURE_REALTIME", "WINMAC_HDR_SCENE_WHITE", "WINMAC_HDR_SHADOWS", "WINMAC_METAL_HUD_SCALE"]
+                            "WINMAC_DARK_EDGES", "WINMAC_EXPOSURE_REALTIME", "WINMAC_HDR_SCENE_WHITE", "WINMAC_HDR_SHADOWS", "WINMAC_METAL_HUD_SCALE", "WINMAC_LEAN_SHADERS"]
     /// Left out: these move the saves away from the backups here, or start a Wine that VIceMac doesn't install.
     static let refused: Set = ["WINMAC_SAVES_FOLDER", "WINMAC_DATA_DIR", "WINMAC_CONFIG", "WINMAC_WINE_ARM64", "WINMAC_WINE_RUNTIME"]
 

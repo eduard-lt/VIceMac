@@ -24,6 +24,7 @@ struct CrashHelp: Identifiable {
         var free: Int64?
         var fsr = false
         var mods: [String] = []
+        var memoryGB = Options.macMemoryGB
         var macOS = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
     }
 
@@ -64,6 +65,8 @@ struct CrashHelp: Identifiable {
             return done("A mod crashed the game", "The error happened inside \(mod).")
         }
         if said("commit limit reached", "heap is out of memory", "allocator refused", "no Metal buffer for a step of the arena") {
+            if !o.memorySaver, Options.smallMemory(run.memoryGB) { tips.append(Tip(text: "Turn on memory saving for 16 GB Macs.", button: "Turn On") { $0.memorySaver = true }) }
+            if o.wideCostsMemory { tips.append(Tip(text: "Turn off “Fill the MacBook screen”. It needs about 1.3 GB more, even in 720p.", button: "Turn Off") { $0.fillScreen = false }) }
             lighter()
             tips.append(Tip(text: "Close other big apps, such as browsers, before you play."))
             suspects()

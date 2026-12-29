@@ -116,6 +116,8 @@ struct Options: Codable, Equatable {
     var vibration = true
     var autoBackup = true
     var autoUpdateCheck = true
+    /// WinMac's own switches for Macs with 16 GB. Does nothing on bigger ones.
+    var memorySaver = true
     /// WinMac switches set on the Advanced page. They win over everything above.
     var extra: [String: String] = [:]
     var useExtra = true
@@ -136,6 +138,7 @@ struct Options: Codable, Equatable {
         cleanEdges = get(.cleanEdges, cleanEdges); lampFix = get(.lampFix, lampFix); counter = get(.counter, counter)
         prompts = get(.prompts, prompts); vibration = get(.vibration, vibration); autoBackup = get(.autoBackup, autoBackup)
         autoUpdateCheck = get(.autoUpdateCheck, autoUpdateCheck)
+        memorySaver = get(.memorySaver, memorySaver)
         extra = get(.extra, extra); useExtra = get(.useExtra, useExtra); useMods = get(.useMods, useMods)
         icon = get(.icon, icon); game = get(.game, game); motionBlur = get(.motionBlur, motionBlur)
         // Revision 2: less ghosting, cleaner edges, and the game's own vibration.
@@ -178,8 +181,17 @@ struct Options: Codable, Equatable {
         }
     }
 
+    static let macMemoryGB = Int(ProcessInfo.processInfo.physicalMemory >> 30)
+    /// WinMac's own app uses its 16 GB set up to here.
+    static func smallMemory(_ gb: Int = macMemoryGB) -> Bool { gb <= 16 }
+
+    /// Series S in 16:10 gets Series X's picture memory, about 1.3 GB more, even in 720p (WinMac #674).
+    var wideCostsMemory: Bool {
+        console == .seriesS && fillScreen && !(useExtra && ["WINMAC_OUTPUT", "WINMAC_CONSOLE", "WINMAC_SERIES_S_POOLS"].contains { extra[$0] != nil })
+    }
+
     /// The switches WinMac's launch script understands.
-    func switches(fsrInstalled: Bool) -> [String: String] {
+    func switches(fsrInstalled: Bool, memoryGB: Int = macMemoryGB) -> [String: String] {
         var e = [
             "RAYS": lighting == .rays ? "1" : "0",
             "WINMAC_UPSCALER_MODE": sharpness.rawValue,
@@ -202,6 +214,7 @@ struct Options: Codable, Equatable {
         ]
         if frameLimit != 30 { e["WINMAC_FRAME_RATE"] = String(frameLimit) }
         if lighting == .rays { e["WINMAC_CONES_SMOOTH"] = "1" }
+        if memorySaver, Self.smallMemory(memoryGB) { e["WINMAC_SET"] = "16gb" }
         if useMods { e["WINMAC_MODS_DIR"] = Mod.windowsFolder }
         if useExtra { e.merge(extra) { $1 } }
         return e

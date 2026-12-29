@@ -78,6 +78,13 @@ import Foundation
         expect(f.tested == 2 && f.failed == ["full-rg"] && f.done.contains("passed"), "tests are counted, and a spare model may fail")
         f.read("fsr4: lite failed its check (x)"); expect(f.done.contains("MetalFX"), "but not the normal one")
 
+        func set(_ o: Options, _ gb: Int) -> String? { o.switches(fsrInstalled: false, memoryGB: gb)["WINMAC_SET"] }
+        var m = Options(); expect(old.memorySaver && set(m, 16) == "16gb" && set(m, 8) == "16gb" && set(m, 18) == nil, "16 GB Macs get WinMac's memory settings, bigger ones don't")
+        m.extra = ["WINMAC_SET": "m4max-seriesx"]; expect(set(m, 16) == "m4max-seriesx", "a set chosen in Advanced wins")
+        m.extra = [:]; m.memorySaver = false
+        m = try JSONDecoder().decode(Options.self, from: JSONEncoder().encode(m))
+        expect(set(m, 16) == nil && !Preset.smooth.applied(to: m).memorySaver && !Profile(name: "A", options: Options()).applied(to: m).memorySaver, "turning them off is saved, and profiles leave that alone")
+
         x.extra = ["WINMAC_OUTPUT": "1280x720", "WINMAC_TRAFFIC_DENSITY": "1.2"]
         x = try JSONDecoder().decode(Options.self, from: JSONEncoder().encode(x))
         expect(x.switches(fsrInstalled: false)["WINMAC_OUTPUT"] == "1280x720", "advanced settings are saved and win")
@@ -239,6 +246,10 @@ import Foundation
         // Why the game closed
         func why(_ log: String, _ change: (inout CrashHelp.Run) -> Void = { _ in }) -> CrashHelp { var r = CrashHelp.Run(); r.log = log; r.free = 50_000_000_000; r.macOS = 27; change(&r); return CrashHelp.read(r) }
         expect(why("WinMac: the host allocator refused 9 bytes of APU heap memory.").title.contains("memory"), "out of memory")
+        let full = why("commit limit reached") { $0.options.memorySaver = false; $0.memoryGB = 16 }
+        var eased = Options(); eased.memorySaver = false; full.tips.forEach { $0.change?(&eased) }
+        expect(eased.memorySaver && !eased.fillScreen, "out of memory offers the memory settings and the smaller shape")
+        expect(!why("commit limit reached") { $0.options.fillScreen = false; $0.memoryGB = 16 }.tips.contains { $0.text.contains("Fill the") || $0.text.contains("16 GB Macs") }, "but not when both are set already")
         expect(why("a\nwinmac_metal: mtl4 halting further submissions after x (code=1 iogpu=3)") { $0.fsr = true }.tips.contains { $0.text.contains("FSR 4") }, "a stuck graphics chip suggests FSR 4 off")
         expect(why("2026 \u{1B}[31mERROR\u{1B}[0m host GPU hang: the submission waited on").details == "2026 ERROR host GPU hang: the submission waited on", "details are the error, without colours")
         let blamed = why("mod  loaded Z:\\m\\Menu.asi\nWinMac: unhandled 0xc0000005 at Menu.asi+0x12") { $0.options.useMods = true; $0.mods = ["Hook.dll", "Menu.asi"] }

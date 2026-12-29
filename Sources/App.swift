@@ -272,6 +272,12 @@ struct PicturePage: View {
                 }
                 fsr
                 Switch(title: "Fill the MacBook screen", detail: "Uses a 16:10 picture, so there are no black bars.", on: $model.options.fillScreen)
+                if Options.smallMemory() {
+                    if model.options.wideCostsMemory {
+                        note("On Series S this takes about 1.3 GB more memory, even in 720p. On a \(Options.macMemoryGB) GB Mac, turn it off if textures stay blurry or the game stutters.")
+                    }
+                    Switch(title: "Save memory", detail: "WinMac’s settings for 16 GB Macs. They free unused textures sooner and keep more recent ones ready.", on: $model.options.memorySaver)
+                }
                 Row(title: "Frame rate limit", detail: "The most frames the game may make. It doesn’t speed the game up: go above 30 only if your Mac already holds a steady 30.") {
                     Picker("Frame rate limit", selection: $model.options.frameLimit) { ForEach([30, 40, 60], id: \.self) { Text("\($0)").tag($0) } }
                         .pickerStyle(.segmented).labelsHidden().fixedSize()

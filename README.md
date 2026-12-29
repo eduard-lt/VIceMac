@@ -67,7 +67,7 @@ If you'd rather not open a downloaded app, [build it yourself](#build-it-yoursel
 ## What you need
 
 - A Mac with Apple silicon and macOS 15 or later
-- 16 GB of memory. Series X graphics are best with more than 24 GB
+- 16 GB of memory. On these Macs VIceMac turns on WinMac’s 16 GB settings by itself. Series X graphics are best with more than 24 GB
 - About 4 GB for the engine, plus room for graphics files that grow as you play
 - Your own copy of the game
 
