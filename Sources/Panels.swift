@@ -156,3 +156,95 @@ struct StoragePanel: View {
         }
     }
 }
+
+/// The three sizes behind a picture, drawn to scale: the screen, the finished picture and what the game really draws.
+struct ScreenExample: View {
+    let options: Options
+    @State private var screen = CGSize(width: 3456, height: 2234)
+
+    var body: some View {
+        let (finished, drawn) = options.sizes
+        HStack(spacing: 26) {
+            drawing(finished, drawn)
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .top, spacing: 24) {
+                    size("The game draws", drawn, Theme.pink); size("Upscaled to", finished, Theme.orange); size("Your screen", screen, Theme.soft)
+                }
+                Text(summary(finished, drawn)).font(.callout).foregroundStyle(Theme.soft).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .combine)
+        .onAppear { screen = Self.native() ?? screen }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in screen = Self.native() ?? screen }
+    }
+
+    /// The game fills the window as far as its shape allows, so the picture is shown stretched to the screen, with its bars.
+    private func drawing(_ finished: CGSize, _ drawn: CGSize) -> some View {
+        let all = CGSize(width: max(screen.width, finished.width), height: max(screen.height, finished.height))
+        let scale = min(230 / all.width, 150 / all.height)
+        func box(_ s: CGSize, _ colour: Color, _ fill: Double) -> some View {
+            RoundedRectangle(cornerRadius: 5).fill(colour.opacity(fill)).overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(colour, lineWidth: 1.5))
+                .frame(width: s.width * scale, height: s.height * scale)
+        }
+        return ZStack(alignment: .bottomLeading) {
+            box(screen, Theme.soft, 0.08); box(finished, Theme.orange, 0.22); box(drawn, Theme.pink, 0.75)
+        }.frame(width: all.width * scale, height: all.height * scale, alignment: .bottomLeading)
+            .animation(.easeOut(duration: 0.2), value: drawn).animation(.easeOut(duration: 0.2), value: finished).accessibilityHidden(true)
+    }
+
+    private func size(_ name: String, _ s: CGSize, _ colour: Color) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 6) { Circle().fill(colour).frame(width: 8, height: 8); Text(name).font(.callout).foregroundStyle(Theme.soft) }
+            Text("\(Int(s.width)) × \(Int(s.height))".replacingOccurrences(of: ",", with: "")).font(.system(size: 16, weight: .semibold)).monospacedDigit()
+        }.fixedSize()
+    }
+
+    private func summary(_ finished: CGSize, _ drawn: CGSize) -> String {
+        let millions = String(format: "%.1f", drawn.width * drawn.height / 1_000_000)
+        return "About \(millions) million pixels a frame. Fewer is faster, more is sharper." + (Options.bars(finished, on: screen).map { " In full screen you get \($0)." } ?? "")
+    }
+
+    /// The panel's own pixels, whatever size is set in System Settings.
+    static func native() -> CGSize? {
+        guard let id = NSScreen.main?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID else { return nil }
+        let modes = CGDisplayCopyAllDisplayModes(id, [kCGDisplayShowDuplicateLowResolutionModes: true] as CFDictionary) as? [CGDisplayMode] ?? []
+        guard let mode = modes.first(where: { $0.ioFlags & UInt32(kDisplayModeNativeFlag) != 0 }) ?? CGDisplayCopyDisplayMode(id) else { return nil }
+        return CGSize(width: mode.pixelWidth, height: mode.pixelHeight)
+    }
+}
+
+/// On the Play page, with a way to quit each.
+struct NeighboursChip: View {
+    @State private var all: [Neighbour] = []
+    @State private var open = false
+    private func text(_ bytes: Int64) -> String { ByteCountFormatter.string(fromByteCount: bytes, countStyle: .memory) }
+
+    var body: some View {
+        // A Group with nothing in it would never start the task below.
+        ZStack {
+            if Neighbour.crowded(all) || open {
+                Button { open = true } label: {
+                    Label("Other apps use \(text(all.reduce(0) { $0 + $1.bytes }))", systemImage: "memorychip").font(.callout).fixedSize().padding(.horizontal, 12).frame(height: 32)
+                        .background(Theme.panel, in: Capsule()).contentShape(Capsule())
+                }.buttonStyle(.plain).popover(isPresented: $open, arrowEdge: .top) { list }
+            }
+        }.task { while !Task.isCancelled { all = await Neighbour.look(); try? await Task.sleep(for: .seconds(5)) } }
+    }
+
+    private var list: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Make room for the game").font(.headline)
+            Text("The game runs better with fewer big apps open. They can still ask you to save.").font(.callout).foregroundStyle(Theme.soft).fixedSize(horizontal: false, vertical: true)
+            if all.isEmpty { Text("No big apps are open now.") }
+            ForEach(all) { app in
+                HStack {
+                    Text(app.name); Spacer()
+                    Text(text(app.bytes)).monospacedDigit().foregroundStyle(Theme.soft)
+                    // The same as the app's own Quit.
+                    Button("Quit") { NSRunningApplication(processIdentifier: app.id)?.terminate() }.accessibilityLabel("Quit \(app.name)")
+                }
+            }
+        }.padding(18).frame(width: 340)
+    }
+}

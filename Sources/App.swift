@@ -153,6 +153,8 @@ struct PlayPage: View {
     @EnvironmentObject var installer: Installer
     @Binding var page: Page
     @State private var confirmQuit = false
+    @AppStorage("hdrTipDone") private var hdrTipDone = false
+    @State private var brightScreen = false
 
     var status: (String, String) {
         if let bench = model.bench { return ("Benchmark running", bench.text + ".") }
@@ -173,6 +175,19 @@ struct PlayPage: View {
         VStack(spacing: 0) {
             GameArt()
             VStack(spacing: 18) {
+                if !hdrTipDone, !model.running, model.problem == nil, HDRTip.fits(model.options, menu: model.menu, generation: Lighting.generation(), brightScreen: brightScreen) {
+                    HStack(spacing: 14) {
+                        Image(systemName: "sun.max.fill").font(.system(size: 20)).foregroundStyle(Theme.orange)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Try HDR?").font(.system(size: 14, weight: .semibold))
+                            Text("Your screen can show it. Lights and skies get brighter, and frame generation tears much less. You can change it on the Picture page.")
+                                .font(.callout).foregroundStyle(Theme.soft).fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer(minLength: 12)
+                        Button("Not Now") { hdrTipDone = true }
+                        Button("Turn On HDR") { model.options.hdr = true; hdrTipDone = true }.buttonStyle(.borderedProminent)
+                    }.padding(14).background(Theme.panel, in: RoundedRectangle(cornerRadius: 14))
+                }
                 HStack(alignment: .center, spacing: 20) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(status.0).font(.system(size: 24, weight: .bold))
@@ -191,6 +206,7 @@ struct PlayPage: View {
                     } else if model.problem != nil {
                         Button(installer.busy ? "Show Setup" : "Finish Setup") { page = .setup }.controlSize(.large)
                     }
+                    if !model.running { NeighboursChip() }
                     Button { model.play() } label: {
                         Label(model.running ? "Running" : "Play", systemImage: "play.fill").font(.system(size: 19, weight: .bold))
                             .foregroundStyle(Theme.night).frame(width: 178, height: 54)
@@ -213,7 +229,7 @@ struct PlayPage: View {
                 }
             }.padding(.horizontal, 28).padding(.top, 14).padding(.bottom, 26)
         }
-        .onAppear { model.refresh() }
+        .onAppear { model.refresh(); brightScreen = HDRTip.brightScreen }
     }
 
     func chip(_ symbol: String, _ text: String, _ target: Page) -> some View {
@@ -280,6 +296,14 @@ struct PicturePage: View {
     }
     var body: some View {
         Scroller(title: "Picture") {
+            Panel { ScreenExample(options: model.options) }
+            if !model.menuWins.isEmpty {
+                Panel {
+                    Row(title: "The game’s own menu wins here", detail: "You chose these in the game with fn + F10: " + model.menuWins.map { "\($0.name) \($0.saved)" }.joined(separator: ", ") + ".") {
+                        Button("Use VIceMac’s Instead") { model.clearMenuWins() }.disabled(model.running)
+                    }
+                }
+            }
             ProfilesPanel()
             Text("Console version").font(.headline)
             HStack(spacing: 14) {
@@ -323,15 +347,22 @@ struct PicturePage: View {
                 }
                 if let old = installer.installed.winmac, Release.newer("0.1.12", than: old) {
                     note("WinMac \(old) doesn’t know this limit, so the game stays at 30. Update WinMac in Setup.")
-                } else if let saved = model.menuLimit, saved != model.options.frameLimit {
-                    HStack {
-                        note("The game’s F10 menu has \(saved) saved, and that wins.")
-                        Spacer()
-                        Button("Use \(model.options.frameLimit) Instead") { model.clearMenuLimit() }.disabled(model.running)
-                    }
                 }
                 Switch(title: "Frame generation", detail: "Shows a made-up frame between every two, so 30 looks closer to 60. Can leave ghosts behind cars and around wires. Needs macOS 26.", on: $model.options.frameGeneration)
-                Switch(title: "HDR", detail: "Brighter highlights on the XDR display. Turn it off if the sky feels too bright.", on: $model.options.hdr)
+                Switch(title: "HDR", detail: "Brighter highlights on the XDR display. On M5 Macs it also takes most of the tearing out of frame generation. Turn it off if the picture freezes at the start.", on: $model.options.hdr)
+                if model.options.hdr {
+                    Row(title: "HDR brightness", detail: "Raise it if HDR looks too dark, lower it if white walls glow. Needs macOS 26.") {
+                        Picker("HDR brightness", selection: $model.options.hdrWhite) {
+                            Text("The game’s own").tag(Int?.none)
+                            ForEach([150, 200, 250, 300, 350, 400, 450, 500], id: \.self) { Text("\($0) nits").tag(Int?.some($0)) }
+                        }.labelsHidden().fixedSize()
+                    }
+                    Row(title: "Dark places in HDR", detail: "Makes nights and dark rooms easier to see. Needs macOS 26.") {
+                        Picker("Dark places in HDR", selection: $model.options.hdrShadows) {
+                            Text("As they are").tag(0.0); Text("Brighter").tag(1.0); Text("Much brighter").tag(2.0)
+                        }.pickerStyle(.segmented).labelsHidden().fixedSize()
+                    }
+                }
                 Row(title: "Object detail distance", detail: "How far away buildings and trees keep their detail. More costs speed.") {
                     Picker("Object detail distance", selection: $model.options.viewDistance) {
                         Text("Normal").tag(0.7); Text("Far").tag(0.85); Text("Farthest").tag(1.0)

@@ -224,8 +224,30 @@ import Foundation
         expect(capped.switches(fsrInstalled: false)["WINMAC_FRAME_RATE"] == "60" && Options().switches(fsrInstalled: false)["WINMAC_FRAME_RATE"] == nil, "a higher frame rate limit reaches the game, and 30 leaves it alone")
 
         let menu = "[picture]\n; frame_rate = 90\nframe_rate = 30 ; note\nhdr = on\n"
-        expect(Model.menuLimit(in: menu) == 30 && Model.menuLimit(in: "frame_rate = default\n") == nil, "a limit saved in the game’s F10 menu is found")
-        expect(Model.withoutMenuLimit(menu) == "[picture]\n; frame_rate = 90\nframe_rate = default ; note\nhdr = on\n", "taking it out leaves the rest alone")
+        expect(MenuChoice.read(menu)["frame_rate"] == "30" && MenuChoice.read("frame_rate = default\n").isEmpty, "choices saved in the game’s F10 menu are found")
+        expect(MenuChoice.clear(["frame_rate"], in: menu) == "[picture]\n; frame_rate = 90\nframe_rate = default ; note\nhdr = on\n", "taking one out leaves the rest alone")
+        var sender = Options(); sender.frameLimit = 60
+        func beaten(_ saved: [String: String]) -> [String] { MenuChoice.wins(saved, over: sender.switches(fsrInstalled: false)).map(\.id) }
+        expect(beaten(["frame_rate": "30", "hdr": "on", "vignette": "off"]) == ["frame_rate", "hdr"], "the ones that beat this app are named")
+        expect(beaten(["frame_rate": "60", "detail_distance": "0.7", "frame_counter": "on", "hdr": "off", "hdr_shadows": "2"]).isEmpty, "equal ones, and HDR details without HDR, are not")
+        // The screen example, and the tips on the Play page
+        var shape = Options(); shape.resolution = .p1080; shape.fillScreen = false; shape.sharpness = .fast
+        expect(shape.sizes.finished == CGSize(width: 1920, height: 1080) && shape.sizes.drawn == CGSize(width: 960, height: 540), "the example shows the sizes")
+        shape.extra = ["WINMAC_OUTPUT": "2560x1440", "WINMAC_UPSCALER_MODE": "55%"]
+        expect(shape.sizes.finished.width == 2560 && shape.sizes.drawn.height == 792, "with the Advanced switches")
+        shape.extra = ["WINMAC_OUTPUT": "0xq", "WINMAC_UPSCALER_MODE": "?"]
+        expect(shape.sizes.finished.width == 1920 && shape.sizes.drawn.width == 960, "and without the ones that make no sense")
+        let panel = CGSize(width: 3456, height: 2234)
+        expect(Options.bars(CGSize(width: 1920, height: 1080), on: panel) != nil && Options.bars(CGSize(width: 2304, height: 1440), on: panel) == nil, "black bars are foreseen")
+        var plain = Options(); plain.hdr = false; plain.frameGeneration = true
+        func tip(_ o: Options, menu: [String: String] = [:], _ chip: String = "Apple M5 Pro", bright: Bool = true) -> Bool { HDRTip.fits(o, menu: menu, generation: Lighting.generation(chip), brightScreen: bright) }
+        var lit = plain; lit.hdr = true
+        expect(tip(plain) && !tip(lit) && !tip(plain, menu: ["hdr": "off"]) && !tip(plain, "Apple M4 Max") && !tip(plain, bright: false), "HDR is suggested only where it helps")
+        lit.hdrWhite = 300; lit.hdrShadows = 2; lit.traffic = 0.25
+        let bright = try JSONDecoder().decode(Options.self, from: JSONEncoder().encode(lit)).switches(fsrInstalled: false)
+        expect(bright["WINMAC_HDR_SCENE_WHITE"] == "300" && bright["WINMAC_HDR_SHADOWS"] == "2.0" && bright["WINMAC_TRAFFIC_DENSITY"] == "0.25" && bright["WINMAC_CROWD_DENSITY"] == nil, "HDR and street settings are kept and sent")
+        let near = Neighbour.large([(1, "Big", "/A/Big.app"), (2, "Small", "/A/Small.app")], ps: " 700000 /A/Big.app/Contents/MacOS/Big\n900000 /A/Big.app/Contents/Frameworks/x y/Helper\n 9000 /A/Small.app/Contents/MacOS/Small\n9999999 /usr/bin/other\n")
+        expect(near.map(\.name) == ["Big"] && near[0].bytes == 1_600_000 * 1024 && Neighbour.crowded(near, memoryGB: 8) && !Neighbour.crowded(near, memoryGB: 48), "an app counts with its helpers, and only when it matters")
 
         expect(Options().frameGeneration && Preset.balanced.applied(to: Options()).same(as: Options()) && !Preset.battery.applied(to: Options()).frameGeneration, "frame generation starts on, and off on battery")
         var off = Options(); off.frameGeneration = false

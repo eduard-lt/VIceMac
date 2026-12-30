@@ -25,9 +25,9 @@ Free. Apple silicon, macOS 15 or later. [All releases](https://github.com/eduard
 
 **Sets everything up.** Rosetta 2, WinMac and its engine are installed for you. When a new WinMac comes out, VIceMac shows what changed, backs up your saves and updates it when you click. It also tells you when there's a new VIceMac.
 
-**Makes the picture yours.** Switch between Balanced, Smooth, Best looking and On battery, or save your own profile. Choose Series S or Series X graphics or the PS5 Pro look, resolution, sharpness, ray tracing, FSR 4, frame generation, HDR and a frame rate limit.
+**Makes the picture yours.** Switch between Balanced, Smooth, Best looking and On battery, or save your own profile. Choose Series S or Series X graphics or the PS5 Pro look, resolution, sharpness, ray tracing, FSR 4, frame generation, HDR and a frame rate limit. A drawing to scale shows how much of your screen the game really draws. If something you chose in the game’s own F10 menu wins over a setting, VIceMac says so.
 
-**Changes the world while you play.** Pick the weather, the time of day or a colour look on the Enhanced page, and the running game follows within a second. You can also play in first person and bring the rain back.
+**Changes the world while you play.** Pick the weather, the time of day or a colour look on the Enhanced page, and the running game follows within a second. You can also play in first person, bring the rain back and choose how busy the streets are.
 
 **Lets you play your way.** Change every key and mouse button, bring in a `bindings.ini` from VODKA, and choose which controller buttons the game shows. Play with a Switch 2 Pro Controller, which macOS doesn't support by itself.
 
@@ -36,6 +36,8 @@ Free. Apple silicon, macOS 15 or later. [All releases](https://github.com/eduard
 **Looks after your saves.** They are backed up before every start, and you can go back to any backup. Saves from VODKA can be imported.
 
 **Starts fresh when you want.** WinMac leaves the prepared graphics of older versions behind. Clean Up on the Setup page removes those, or all of them if the game got slower after an update. Your saves, settings and mods stay.
+
+**Makes room for the game.** If other apps hold a lot of memory, the Play page names them and lets you quit them.
 
 **Explains crashes.** If the game closes with an error, VIceMac reads the log and suggests fixes to try, many of them one click away.
 
@@ -117,6 +119,7 @@ This puts VIceMac in Applications. `bash tests/check.sh` runs the checks, and `b
 - `Sources/Model.swift`: settings, starting the game, reading its log, saves and backups
 - `Sources/Profiles.swift`, `Crash.swift`, `Storage.swift`: profiles, crash help, and the check of the game's files
 - `Sources/Keys.swift`, `Knobs.swift`, `Mods.swift`, `SaveImport.swift`, `Pad.swift`: keys, advanced switches, mods, save import and controllers
+- `Sources/Screen.swift`, `Menu.swift`, `Neighbours.swift`: picture sizes and the HDR tip, choices from the F10 menu, and other apps’ memory
 - `Sources/World.swift`: the live weather, time and colours, and the small Lua mod behind them
 - `Sources/Benchmark.swift`: runs WinMac's benchmark script and reads its results
 - `Sources/Florida.swift`, `FloridaPages.swift`: Florida Driving Sim, the other port
