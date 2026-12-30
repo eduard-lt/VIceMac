@@ -41,6 +41,8 @@ Free. Apple silicon, macOS 15 or later. [All releases](https://github.com/eduard
 
 **Lets you try another port.** Choose Florida Driving Sim at the top left. VIceMac installs it, keeps it up to date, backs up its saves and opens it. If you already play with WinMac, its first setup is mostly filled in for you. Its own app prepares the graphics, starts the game and has its own picture settings. It needs macOS 26 or newer.
 
+**Runs your own WinMac.** If you work on a fork, set it up, add its folder under WinMac version on the Setup page and switch between it and the official one. They share your saves, so VIceMac backs them up before a fork first runs. It never updates a folder you added or changes its code.
+
 **Goes deeper if you want.** Add `.asi`, `.dll` and Lua mods, or search every switch WinMac offers, each with an explanation. Gyro aiming is there to try too, as an experiment.
 
 <table>
@@ -111,6 +113,7 @@ This puts VIceMac in Applications. `bash tests/check.sh` runs the checks, and `b
 <summary>Where things are in the code</summary>
 
 - `Sources/Installer.swift`: setup and updates, done by WinMac's own scripts
+- `Sources/Folders.swift`: other WinMac folders, such as a fork
 - `Sources/Model.swift`: settings, starting the game, reading its log, saves and backups
 - `Sources/Profiles.swift`, `Crash.swift`, `Storage.swift`: profiles, crash help, and the check of the game's files
 - `Sources/Keys.swift`, `Knobs.swift`, `Mods.swift`, `SaveImport.swift`, `Pad.swift`: keys, advanced switches, mods, save import and controllers

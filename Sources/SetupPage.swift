@@ -4,9 +4,13 @@ import SwiftUI
 struct SetupPage: View {
     @EnvironmentObject var model: Model
     @EnvironmentObject var installer: Installer
+    @EnvironmentObject var florida: Florida
     @Binding var page: Page
     @State private var dropping = false
     @State private var copied = false
+    @State private var folders = AddedWinMac.all
+    /// The WinMac to change to, once the player agrees. Nil inside is the official one.
+    @State private var next: String??
 
     private var has: Installed { installer.installed }
     private var gameReady: Bool { FileManager.default.fileExists(atPath: model.options.executable.path) }
@@ -17,7 +21,7 @@ struct SetupPage: View {
             if let new = installer.newApp { newApp(new) }
             if let new = installer.available, !installer.busy, ready { update(new) }
             main
-            if installer.looked { parts; StoragePanel() }
+            if installer.looked { parts; if Paths.env["VICEMAC_WINMAC"] == nil { versions }; StoragePanel() }
             updates
             icon
             help
@@ -25,7 +29,7 @@ struct SetupPage: View {
         .task { await installer.look() }
         .dropDestination(for: URL.self) { urls, _ in
             guard !installer.busy, !model.running, let url = urls.first, model.useGame(at: url) else { return false }
-            if !has.complete { installer.setUp(model) }
+            if !has.complete, !Paths.added { installer.setUp(model) }
             return true
         } isTargeted: { dropping = $0 }
     }
@@ -60,9 +64,14 @@ struct SetupPage: View {
             } else if !gameReady {
                 Text("Choose your game folder").font(.system(size: 19, weight: .semibold))
                 Text(has.complete ? "Everything else is ready. Your files are never moved, changed or uploaded."
-                                  : "Pick the folder with your own copy, or drop it here. VIceMac then installs everything it needs. Your game files are never moved, changed or uploaded.")
+                                  : Paths.added ? "Pick the folder with your own copy, or drop it here." : "Pick the folder with your own copy, or drop it here. VIceMac then installs everything it needs. Your game files are never moved, changed or uploaded.")
                     .foregroundStyle(Theme.soft).fixedSize(horizontal: false, vertical: true)
                 big("Choose Game Folder…") { choose() }
+            } else if !has.complete, Paths.added {
+                Text("This WinMac isn’t ready").font(.system(size: 19, weight: .semibold))
+                Text("The one in \(AddedWinMac.short(Paths.winmac.path)) has no engine for its version, and VIceMac doesn’t install anything in folders you added. Run setup.sh or tools/macos/install-engine.sh there, or go back to the official one.")
+                    .foregroundStyle(Theme.soft).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                big("Use the Official WinMac") { next = .some(nil) }
             } else if !has.complete {
                 Text("Your game is found").font(.system(size: 19, weight: .semibold))
                 Text("VIceMac installs what is missing. It takes a few minutes and about 4 GB.\(has.toolkit == nil && !has.appleFiles ? " One file has to come from you: Apple’s Game Porting Toolkit. Setup shows you where when it’s needed." : "")\(has.rosetta ? "" : " Installing Rosetta 2 accepts Apple’s licence for it, and macOS asks for your password.")")
@@ -89,7 +98,7 @@ struct SetupPage: View {
 
     private func choose() {
         model.chooseGame()
-        if gameReady, !has.complete { installer.setUp(model) }
+        if gameReady, !has.complete, !Paths.added { installer.setUp(model) }
     }
 
     private func big(_ title: String, _ action: @escaping () -> Void) -> some View {
@@ -109,7 +118,7 @@ struct SetupPage: View {
             }
             part("Rosetta 2", has.rosetta, has.rosetta ? "Installed" : "Apple’s translator for Intel programs") {}
             part("Game Porting Toolkit", has.toolkit != nil || has.appleFiles, has.appleFiles ? "Already in the engine, and kept when WinMac updates" : has.toolkit != nil ? "Found" : "A free download from Apple") {}
-            part("WinMac", has.winmac != nil, has.winmac.map { "Version \($0)" } ?? "Installed from GitHub into \(Paths.winmac.path.replacingOccurrences(of: Paths.home.path, with: "~"))") {}
+            part("WinMac", has.winmac != nil, has.winmac.map { "Version \($0)" + (Paths.added ? " in \(AddedWinMac.short(Paths.winmac.path))" : "") } ?? "Installed from GitHub into \(Paths.winmac.path.replacingOccurrences(of: Paths.home.path, with: "~"))") {}
             part("Engine", has.engine, has.engine ? "Matches this version of WinMac" : "Wine and the graphics parts, ready-built") {}
             part("Free space", has.freeGB >= 10, "\(has.freeGB) GB. The engine needs 4 GB, and graphics files grow as you play") {}
         }
@@ -121,6 +130,60 @@ struct SetupPage: View {
                 .accessibilityLabel(ok ? "Ready" : "Missing")
             Row(title: title, detail: detail, control: control)
         }
+    }
+
+    // MARK: Which WinMac
+
+    private var versions: some View {
+        Panel {
+            Row(title: "WinMac version", detail: missing ?? "Play with another WinMac you set up yourself, such as your own fork. All of them share your saves.") {
+                Menu(Paths.added ? AddedWinMac.short(Paths.winmac.path) : "Official") {
+                    Toggle("Official", isOn: Binding(get: { !Paths.added }, set: { _ in if Paths.added { next = .some(nil) } }))
+                    ForEach(folders) { f in
+                        Toggle(f.name, isOn: Binding(get: { f.path == Paths.winmac.path }, set: { _ in if f.path != Paths.winmac.path { next = f.path } }))
+                    }
+                    Divider()
+                    Button("Add a Folder…") { add() }
+                    // The one in use stays until another is chosen.
+                    let others = folders.filter { $0.path != Paths.winmac.path }
+                    if !others.isEmpty {
+                        Menu("Remove from List") { ForEach(others) { f in Button(f.name) { remove(f) } } }
+                    }
+                }.fixedSize().disabled(model.running || installer.busy || florida.working != nil)
+            }
+            if Paths.added {
+                Text("VIceMac doesn’t update this one." + (AddedWinMac.isCheckout(Paths.winmac) ? " After a change to its code, the next start builds it first, which can take minutes." : "")).font(.callout).foregroundStyle(Theme.soft)
+            }
+        }
+        .confirmationDialog(next.map { $0.map { "Use the WinMac in \(AddedWinMac.short($0))?" } ?? "Use the official WinMac?" } ?? "", isPresented: Binding(get: { next != nil }, set: { if !$0 { next = nil } }), presenting: next) { path in
+            Button("Restart VIceMac") { model.useWinMac(path) }
+        } message: { path in
+            Text(path == nil ? "VIceMac opens again with it."
+                 : "Only use code you trust: it runs on your Mac and can change your saves. VIceMac backs them up before its first start. It also prepares its own graphics, so that start takes longer.")
+        }
+    }
+
+    /// Said when the chosen folder is gone and the official one stands in.
+    private var missing: String? {
+        guard !Paths.added, let chosen = AddedWinMac.chosen else { return nil }
+        return "\(AddedWinMac.short(chosen)) can’t be found, so VIceMac uses the official one."
+    }
+
+    private func add() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true; panel.canChooseFiles = false
+        panel.message = "Choose a WinMac folder that is already set up"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let new = try AddedWinMac.check(url)
+            if !folders.contains(where: { $0.path == new.path }) { folders.append(new); AddedWinMac.all = folders }
+            if new.path != Paths.winmac.path { next = new.path }
+        } catch { model.message = error.localizedDescription }
+    }
+
+    private func remove(_ f: AddedWinMac) {
+        folders.removeAll { $0.path == f.path }; AddedWinMac.all = folders
+        if AddedWinMac.chosen == f.path { AddedWinMac.chosen = nil }
     }
 
     // MARK: Updates
@@ -157,7 +220,7 @@ struct SetupPage: View {
                     if installer.checkingApp { ProgressView().controlSize(.small) } else { Button("Check Now") { installer.checkApp(manual: true) } }
                 }
             }
-            if has.winmac != nil { Row(title: "WinMac \(has.winmac ?? "")", detail: installer.checkResult ?? "Looks for a newer version on GitHub.") {
+            if has.winmac != nil, !Paths.added { Row(title: "WinMac \(has.winmac ?? "")", detail: installer.checkResult ?? "Looks for a newer version on GitHub.") {
                 if installer.checking { ProgressView().controlSize(.small) } else { Button("Check Now") { installer.check(manual: true) }.disabled(installer.busy) }
             } }
             Switch(title: "Check when VIceMac opens", detail: "Tells you about new versions of VIceMac and WinMac. It never installs one by itself.", on: $model.options.autoUpdateCheck)

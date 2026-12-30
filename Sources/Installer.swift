@@ -107,23 +107,23 @@ struct Installed: Equatable {
         return i
     }
 
-    static func winmacVersion() -> String? {
-        guard FileManager.default.fileExists(atPath: Paths.winmac.appendingPathComponent("tools/macos/repro-native.sh").path),
-              let cargo = try? String(contentsOf: Paths.winmac.appendingPathComponent("Cargo.toml"), encoding: .utf8),
+    static func winmacVersion(in folder: URL = Paths.winmac) -> String? {
+        guard FileManager.default.fileExists(atPath: folder.appendingPathComponent("tools/macos/repro-native.sh").path),
+              let cargo = try? String(contentsOf: folder.appendingPathComponent("Cargo.toml"), encoding: .utf8),
               let line = cargo.split(separator: "\n").first(where: { $0.hasPrefix("version = \"") }) else { return nil }
         return line.split(separator: "\"").dropFirst().first.map(String.init)
     }
 
     /// A ready-built engine fits one version of WinMac only. One built from source carries no version note and is taken as it is.
-    static func engineReady(for version: String) -> Bool {
-        let target = Paths.winmac.appendingPathComponent("target")
+    static func engineReady(for version: String, in folder: URL = Paths.winmac) -> Bool {
+        let target = folder.appendingPathComponent("target")
         guard FileManager.default.fileExists(atPath: target.appendingPathComponent("wine-cx/bin/wine").path) else { return false }
-        guard let built = readyBuiltVersion() else { return true }
+        guard let built = readyBuiltVersion(in: folder) else { return true }
         return built == version
     }
 
-    static func readyBuiltVersion() -> String? {
-        (try? Data(contentsOf: Paths.winmac.appendingPathComponent("target/engine/engine.json")))
+    static func readyBuiltVersion(in folder: URL = Paths.winmac) -> String? {
+        (try? Data(contentsOf: folder.appendingPathComponent("target/engine/engine.json")))
             .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }?["version"] as? String
     }
 
@@ -211,6 +211,7 @@ final class Installer: ObservableObject {
 
     func check(manual: Bool = false) {
         guard !checking, !busy else { return }
+        if Paths.added { if manual { checkResult = "VIceMac doesn’t update a WinMac you added." }; return }
         checking = true; checkResult = nil
         Task {
             defer { checking = false }
@@ -227,6 +228,7 @@ final class Installer: ObservableObject {
 
     private func start(_ model: Model, _ work: @escaping @MainActor () async throws -> Void) {
         guard !busy else { return }
+        guard !Paths.added else { failure = "VIceMac doesn’t install or update anything in a folder you added."; return }
         guard !model.running, !Model.gameRunning() else { model.message = "Close the game first."; return }
         guard !model.installingFSR else { model.message = "Wait until FSR 4 is installed."; return }
         failure = nil; enter(.rosetta, "Checking this Mac")

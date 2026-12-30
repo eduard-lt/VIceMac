@@ -5,7 +5,11 @@ import SwiftUI
 enum Paths {
     static let env = ProcessInfo.processInfo.environment
     static let home = FileManager.default.homeDirectoryForCurrentUser
-    static let winmac = URL(fileURLWithPath: env["VICEMAC_WINMAC"] ?? home.appendingPathComponent("WinMac").path)
+    static let official = home.appendingPathComponent("WinMac")
+    /// Fixed until VIceMac opens again, so nothing changes folders halfway.
+    static let winmac = AddedWinMac.pick(env: env["VICEMAC_WINMAC"], chosen: AddedWinMac.chosen, official: official)
+    /// True for a WinMac the player added. VIceMac doesn't install or update anything there.
+    static let added = env["VICEMAC_WINMAC"] == nil && winmac != official
     static let support = URL(fileURLWithPath: env["VICEMAC_SUPPORT"] ?? home.appendingPathComponent("Library/Application Support/WinMac").path)
     /// Points Apple's tools at Xcode when the command line tools are the selected ones, so nobody needs sudo xcode-select.
     static var xcode: [String: String] {
@@ -379,7 +383,7 @@ final class Model: ObservableObject {
     var problem: String? {
         let fm = FileManager.default
         guard let version = Installed.winmacVersion() else { return "WinMac isn’t installed yet." }
-        if !Installed.engineReady(for: version) { return "WinMac’s engine isn’t installed yet." }
+        if !Installed.engineReady(for: version) { return Paths.added ? "The WinMac in \(AddedWinMac.short(Paths.winmac.path)) has no engine for its version." : "WinMac’s engine isn’t installed yet." }
         if !fm.fileExists(atPath: options.executable.path) { return "The game isn’t in its folder. Choose the folder again." }
         return nil
     }
@@ -515,12 +519,13 @@ final class Model: ObservableObject {
         env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
         env["WINMAC_METAL_HITCH_MS"] = "100"
         env.merge(options.switches(fsrInstalled: fsrInstalled)) { $1 }
-        return env
+        return Paths.added ? AddedWinMac.switches(for: Paths.winmac, env) : env
     }
 
     /// Starts the game. With `prepareOnly` WinMac translates the game's shaders and stops there, so the first real start is quick.
     func play(prepareOnly: Bool = false) {
         guard canStart() else { return }
+        guard keepSaves() else { return }
         if !prepareOnly, options.autoBackup, lastSave != nil, !backUp(automatic: true) { return }
         if options.useMods, WorldMod.ready() { try? WorldMod.place(world) }
         let p = Process()
@@ -591,9 +596,11 @@ final class Model: ObservableObject {
         guard lastSave != nil else { message = "The benchmark needs a save. Play until you can move around freely, save, then try again."; return }
         let script = Paths.winmac.appendingPathComponent("tools/macos/benchmark.py")
         guard (try? String(contentsOf: script, encoding: .utf8))?.contains("winmac-scene") == true else { message = "This WinMac can’t run benchmarks yet. Update it on the Setup page."; return }
+        guard keepSaves() else { return }
         bench = BenchProgress()
         let used = options
-        let name = profileName.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(80), about = options.summary(fsrInstalled: fsrInstalled)
+        let name = profileName.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(80)
+        let about = (Paths.added ? "from \(AddedWinMac.short(Paths.winmac.path)), " : "") + options.summary(fsrInstalled: fsrInstalled)
         var env = options.benchmark(environment()); env["PYTHONDONTWRITEBYTECODE"] = "1"
         let game = options.executable.path
         Task {
@@ -676,8 +683,8 @@ final class Model: ObservableObject {
     }
 
     nonisolated static func gameRunning() -> Bool {
-        let folder = NSRegularExpression.escapedPattern(for: Paths.winmac.path)
-        return shell("/usr/bin/pgrep", ["-f", folder + "/.*(winmac[.]exe run|winmac[.]sh run|engine/release/winmac translate)"]).status == 0
+        let folders = Paths.env["VICEMAC_WINMAC"] != nil ? [Paths.winmac.path] : [Paths.official.path] + AddedWinMac.all.map(\.path)
+        return shell("/usr/bin/pgrep", ["-f", AddedWinMac.pattern(folders)]).status == 0
     }
 
     // MARK: Saves
@@ -685,6 +692,25 @@ final class Model: ObservableObject {
     static let stamp: DateFormatter = {
         let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyyMMdd-HHmmss"; return f
     }()
+
+    /// Before an added WinMac runs for the first time. This copy isn't thinned out, and doesn't depend on the backup setting.
+    private func keepSaves() -> Bool {
+        guard Paths.added, lastSave != nil, let n = AddedWinMac.all.firstIndex(where: { $0.path == Paths.winmac.path && !$0.savesKept }) else { return true }
+        guard backUp() else { return false }
+        AddedWinMac.all[n].savesKept = true
+        return true
+    }
+
+    /// Takes effect when VIceMac opens again. Nil for the official WinMac.
+    func useWinMac(_ path: String?) {
+        guard !running, !Self.gameRunning() else { message = "Close the game first."; return }
+        guard !installingFSR, !clearing, !gettingHook else { message = "Wait until VIceMac has finished what it’s doing."; return }
+        if let path {
+            do { _ = try AddedWinMac.check(URL(fileURLWithPath: path)) } catch { message = error.localizedDescription; return }
+        }
+        AddedWinMac.chosen = path
+        AddedWinMac.restart()
+    }
 
     @discardableResult
     func backUp(automatic: Bool = false) -> Bool {
@@ -856,7 +882,7 @@ final class Model: ObservableObject {
         let switches = options.switches(fsrInstalled: fsrInstalled).sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: " ")
         return """
         \(sysctl("machdep.cpu.brand_string")), \((Int(sysctl("hw.memsize")) ?? 0) >> 30) GB, macOS \(ProcessInfo.processInfo.operatingSystemVersionString)
-        WinMac \(Installed.winmacVersion() ?? "not installed"), engine \(Installed.readyBuiltVersion() ?? "built from source or missing")
+        WinMac \(Installed.winmacVersion() ?? "not installed"), engine \(Installed.readyBuiltVersion() ?? "built from source or missing")\(Paths.added ? ", not the official copy: \(Paths.winmac.path)" : "")
         \(switches)
         \(crash.map { "\n\($0.title)\n\($0.details)\n" } ?? "")
 

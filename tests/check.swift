@@ -411,6 +411,31 @@ import Foundation
         var modded = Options(); modded.useMods = true
         let given = modded.benchmark(modded.switches(fsrInstalled: true))
         expect(given["WINMAC_MODS_DIR"] == nil && given["WINMAC_DATA_DIR"] == Paths.saves.path && given["WINMAC_OUTPUT"] != nil, "a benchmark keeps the settings and leaves mods out")
+        // Another WinMac
+        let forks = FileManager.default.temporaryDirectory.appendingPathComponent("vicemac-forks-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: forks) }
+        func plant(_ path: String, _ text: String = "x") throws {
+            let file = forks.appendingPathComponent(path)
+            try fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true); try Data(text.utf8).write(to: file)
+        }
+        for name in ["Official", "My Fork+"] { try plant("\(name)/tools/macos/repro-native.sh"); try plant("\(name)/Cargo.toml", "version = \"0.1.21\"\n") }
+        let usual = forks.appendingPathComponent("Official"), fork = forks.appendingPathComponent("My Fork+"), gone = forks.appendingPathComponent("Gone")
+        func denied(_ url: URL) -> String { do { _ = try AddedWinMac.check(url, official: usual); return "" } catch { return error.localizedDescription } }
+        expect(AddedWinMac.pick(env: nil, chosen: nil, official: usual) == usual && AddedWinMac.pick(env: nil, chosen: gone.path, official: usual) == usual, "without a chosen WinMac, or when it is gone, the official one runs")
+        expect(AddedWinMac.pick(env: nil, chosen: fork.path, official: usual).path == fork.path && AddedWinMac.pick(env: "/test", chosen: fork.path, official: usual).path == "/test", "a chosen WinMac runs, and the test folder goes before it")
+        expect(denied(usual).contains("official") && denied(gone).contains("no WinMac") && denied(fork).contains("no engine"), "the official folder, an empty one and one without an engine can't be added")
+        try plant("My Fork+/target/wine-cx/bin/wine"); try plant("My Fork+/target/engine/engine.json", #"{"version":"0.1.20"}"#)
+        expect(denied(fork).contains("no engine"), "an engine of another version doesn't count")
+        try plant("My Fork+/target/engine/engine.json", #"{"version":"0.1.21"}"#)
+        let link = forks.appendingPathComponent("link"); try fm.createSymbolicLink(at: link, withDestinationURL: fork)
+        let found = try AddedWinMac.check(link, official: usual)
+        expect(try found == AddedWinMac.check(fork, official: usual) && found.path.hasSuffix("/My Fork+") && !found.savesKept, "a link is followed to the real folder")
+        expect(AddedWinMac.switches(for: fork, ["PATH": "/bin"]) == ["PATH": "/bin"], "a copy without git keeps its ready-built engine")
+        try plant("My Fork+/.git", "gitdir: elsewhere")
+        let built = AddedWinMac.switches(for: fork, ["PATH": "/bin"])
+        expect(built["WINMAC_PREBUILT"] == "0" && built["PATH"]!.hasSuffix("/.cargo/bin:/bin") && AddedWinMac.switches(for: fork, ["WINMAC_PREBUILT": "1"])["WINMAC_PREBUILT"] == "1", "a checkout runs its own code, unless the player says otherwise")
+        func finds(_ line: String) -> Bool { line.range(of: AddedWinMac.pattern(["/a/WinMac", "/b/My Fork+"]), options: .regularExpression) != nil }
+        expect(finds("/b/My Fork+/target/x/release/winmac.exe run --execute g") && finds("bash /a/WinMac/tools/macos/winmac.sh run") && !finds("/c/WinMac/tools/macos/winmac.sh run"), "a game from any WinMac in the list is noticed")
         // Florida Driving Sim
         let digest = String(repeating: "ab", count: 32), base = FloridaRelease.home + "/releases/download/"
         func florida(_ tag: String, body: String?, url: String? = nil, pre: Bool = false) -> FloridaRelease {
