@@ -233,11 +233,11 @@ import Foundation
 
         // The Enhanced page
         let normal = Options().switches(fsrInstalled: false)
-        expect(normal["WINMAC_FIRST_PERSON"] == "0" && normal["WINMAC_RAIN_FIX"] == nil && normal["WINMAC_SKIP_MOVIES"] == nil && normal["WINMAC_FIRST_PERSON_FOV"] == nil, "the extras start off")
+        expect(normal["WINMAC_FIRST_PERSON"] == "0" && normal["WINMAC_RAIN_FIX"] == nil && normal["WINMAC_SKIP_MOVIES"] == nil && normal["WINMAC_SKIP_INTRO"] == nil && normal["WINMAC_FIRST_PERSON_FOV"] == nil, "the extras start off")
         var extras = Options(); extras.firstPerson = true; extras.firstPersonFOV = 100; extras.rainFix = true; extras.skipIntro = true; extras.darkEdges = false; extras.aimVignette = false
         extras = try JSONDecoder().decode(Options.self, from: JSONEncoder().encode(extras))
         let on = extras.switches(fsrInstalled: false)
-        expect(["WINMAC_FIRST_PERSON": "1", "WINMAC_FIRST_PERSON_FOV": "100", "WINMAC_RAIN_FIX": "1", "WINMAC_RAIN_LAYER": "1", "WINMAC_SKIP_MOVIES": "all", "WINMAC_DARK_EDGES": "0", "WINMAC_AIM_VIGNETTE": "0"].allSatisfy { on[$0] == $1 }, "they are saved and reach the game")
+        expect(["WINMAC_FIRST_PERSON": "1", "WINMAC_FIRST_PERSON_FOV": "100", "WINMAC_RAIN_FIX": "1", "WINMAC_RAIN_LAYER": "1", "WINMAC_SKIP_MOVIES": "all", "WINMAC_SKIP_INTRO": "1", "WINMAC_DARK_EDGES": "0", "WINMAC_AIM_VIGNETTE": "0"].allSatisfy { on[$0] == $1 }, "they are saved and reach the game")
         func sent(_ w: World) throws -> NSDictionary { try JSONSerialization.jsonObject(with: w.message) as! NSDictionary }
         expect(try sent(World()) == ["look": [:], "steady": false], "a normal world asks for nothing")
         expect(try sent(World(weather: "am_rain", hour: 99, look: .noir, strength: 0.5, steady: true)) == ["steady": true, "weather": "am_rain", "hour": 23, "look": ["postfx_color_grading_enabled": 1, "postfx_color_grading_global_saturation_a": 0.5, "postfx_color_grading_global_contrast_a": 1.05]], "half a look is half way to normal")

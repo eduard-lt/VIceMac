@@ -28,7 +28,7 @@ struct EnhancedPage: View {
             Panel {
                 Text("Fixes").font(.headline)
                 Switch(title: "Let it rain", detail: "Makes rain fall while you explore, and keeps the drops visible after upscaling.", on: $model.options.rainFix)
-                Switch(title: "Skip the intro films", detail: "Gets you to the start screen sooner. Turn it off if the game stays black at the start.", on: $model.options.skipIntro)
+                Switch(title: "Skip the intro films", detail: "Doesn't work with WinMac 0.1.21 or older. It needs a fix that WinMac hasn't released yet. Turn it off if the game stays black at the start.", on: $model.options.skipIntro)
             }
             Text("View and Fixes apply the next time you start the game. Motion blur, depth of field, dark corners and heat shimmer are on the Picture page.")
                 .font(.callout).foregroundStyle(Theme.soft).fixedSize(horizontal: false, vertical: true)

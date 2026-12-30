@@ -27,7 +27,7 @@ Free. Apple silicon, macOS 15 or later. [All releases](https://github.com/eduard
 
 **Makes the picture yours.** Switch between Balanced, Smooth, Best looking and On battery, or save your own profile. Choose Series S or Series X graphics or the PS5 Pro look, resolution, sharpness, ray tracing, FSR 4, frame generation, HDR and a frame rate limit.
 
-**Changes the world while you play.** Pick the weather, the time of day or a colour look on the Enhanced page, and the running game follows within a second. You can also play in first person, bring the rain back and skip the intro films.
+**Changes the world while you play.** Pick the weather, the time of day or a colour look on the Enhanced page, and the running game follows within a second. You can also play in first person and bring the rain back.
 
 **Lets you play your way.** Change every key and mouse button, bring in a `bindings.ini` from VODKA, and choose which controller buttons the game shows. Play with a Switch 2 Pro Controller, which macOS doesn't support by itself.
 

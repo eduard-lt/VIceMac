@@ -256,7 +256,8 @@ struct Options: Codable, Equatable {
         if frameLimit != 30 { e["WINMAC_FRAME_RATE"] = String(frameLimit) }
         if let firstPersonFOV { e["WINMAC_FIRST_PERSON_FOV"] = String(firstPersonFOV) }
         if rainFix { e["WINMAC_RAIN_FIX"] = "1"; e["WINMAC_RAIN_LAYER"] = "1" }
-        if skipIntro { e["WINMAC_SKIP_MOVIES"] = "all" }
+        // SKIP_MOVIES only covers loose film files. SKIP_INTRO is for the films inside movies.rpf, once WinMac has it (its PR 888, not in 0.1.21).
+        if skipIntro { e["WINMAC_SKIP_MOVIES"] = "all"; e["WINMAC_SKIP_INTRO"] = "1" }
         if lighting == .rays { e["WINMAC_CONES_SMOOTH"] = "1" }
         if memorySaver, Self.smallMemory(memoryGB) { e["WINMAC_SET"] = "16gb" }
         if useMods { e["WINMAC_MODS_DIR"] = Mod.windowsFolder }
