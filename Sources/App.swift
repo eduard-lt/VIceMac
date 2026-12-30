@@ -164,8 +164,9 @@ struct PlayPage: View {
             if let c = model.caution { return ("Check this first", c) }
             if let d = model.lastSave { return ("Ready to play", "Last saved \(d.formatted(.relative(presentation: .named)))") }
             return ("Ready to play", "No saves yet")
+        case .starting where model.preparing != nil: return ("Preparing graphics", "The game doesn’t open. This can take several minutes.")
         case .starting: return ("Starting", "The screen can stay black for about a minute.")
-        case .preparing(let n): return ("Preparing graphics, \(n)%", "This only happens after you change picture settings.")
+        case .preparing(let n): return ("Preparing graphics, \(n)%", model.preparing != nil ? "The game doesn’t open. Your Mac can be slow until this is done.\(model.preparing == .all ? " It counts to 100% twice." : "")" : "This only happens after you change picture settings.")
         case .playing(let fps):
             return ("Playing", fps.map { "\(Int($0.rounded())) frames per second\(model.options.frameGeneration ? ", before frame generation" : "")" } ?? "The game is open.")
         }
@@ -196,6 +197,8 @@ struct PlayPage: View {
                     Spacer()
                     if model.bench != nil {
                         Button("Show Benchmark") { page = .benchmark }.controlSize(.large)
+                    } else if model.running, model.preparing != nil {
+                        Button("Stop") { model.stopPreparing() }.controlSize(.large).help("What is ready so far is kept")
                     } else if model.running {
                         Button("Force Quit…") { confirmQuit = true }.controlSize(.large)
                             .confirmationDialog("Force the game to quit?", isPresented: $confirmQuit) {

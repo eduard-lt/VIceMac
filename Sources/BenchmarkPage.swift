@@ -12,6 +12,7 @@ struct BenchmarkPage: View {
     @State private var saving: BenchRun?
     @State private var name = ""
     @State private var byDate = true
+    @State private var knobs: [Knob] = []
 
     /// In the order they were picked.
     private var chosen: [BenchRun] { picked.compactMap { id in model.benchRuns.first { $0.id == id } } }
@@ -27,7 +28,7 @@ struct BenchmarkPage: View {
                 .font(.callout).foregroundStyle(Theme.soft).fixedSize(horizontal: false, vertical: true)
         }
         .task { await look() }
-        .onAppear { model.benchRuns = BenchRun.all(); if picked.isEmpty { pickNewest() } }
+        .onAppear { knobs = Knob.load(); model.benchRuns = BenchRun.all(); if picked.isEmpty { pickNewest() } }
         .onChange(of: model.benchRuns) { old, new in if new.count > old.count { pickNewest() } }
         .confirmationDialog("Move this run to the Trash?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { run in
             Button("Move to Trash", role: .destructive) { model.remove(run) }
@@ -70,11 +71,13 @@ struct BenchmarkPage: View {
 
     @ViewBuilder private var results: some View {
         ForEach(Array(chosen.enumerated()), id: \.element.id) { n, run in
-            HStack(alignment: .firstTextBaseline, spacing: 28) {
+            HStack(alignment: .firstTextBaseline, spacing: 22) {
                 Label { Text(run.title).font(.headline).lineLimit(1) } icon: { Image(systemName: n == 0 ? "circle.fill" : "diamond.fill").foregroundStyle(colours[n]) }
                 Spacer()
                 number(run.fps, "average fps")
                 number(run.low, "1% low").help("99 of 100 frames come at least this fast")
+                number(run.result.windows?.fps_min, "slowest 5 s").help("Average fps in the slowest five seconds")
+                number(run.result.windows?.gpu_ms_mean, "GPU ms").help("How long the graphics chip works on a frame. Lower is faster")
                 number(run.result.windows?.hitches.map(Double.init), "stutters", digits: 0).help("Frames that took longer than a tenth of a second")
             }.accessibilityElement(children: .combine)
             if run.fps == nil { Text("No score. \(run.result.reasons?.first ?? "The run was disturbed or stopped early").").font(.callout).foregroundStyle(Theme.orange).fixedSize(horizontal: false, vertical: true) }
@@ -89,8 +92,24 @@ struct BenchmarkPage: View {
         }
         .chartYScale(domain: .automatic(includesZero: true)).chartXAxisLabel("Seconds").chartYAxisLabel("Frames per second")
         .frame(height: 200).accessibilityLabel("Frames per second along the route")
-        if chosen.count == 2 { Text(BenchRun.compare(chosen[0], chosen[1])).font(.system(size: 14, weight: .medium)).fixedSize(horizontal: false, vertical: true) }
+        if chosen.count == 2 { Text(BenchRun.compare(chosen[0], chosen[1])).font(.system(size: 14, weight: .medium)).fixedSize(horizontal: false, vertical: true); changes }
         else if model.benchRuns.count > 1 { Text("Pick a second run below to compare.").font(.callout).foregroundStyle(Theme.soft) }
+    }
+
+    /// What was different between the two runs.
+    @ViewBuilder private var changes: some View {
+        if let all = BenchChange.between(chosen[0], chosen[1], knobs: knobs) {
+            if all.isEmpty { Text("Both runs used the same settings.").font(.callout).foregroundStyle(Theme.soft) }
+            else {
+                Grid(alignment: .leading, horizontalSpacing: 28, verticalSpacing: 6) {
+                    GridRow {
+                        Text("What’s different").font(.headline)
+                        ForEach(0..<2, id: \.self) { n in Image(systemName: n == 0 ? "circle.fill" : "diamond.fill").foregroundStyle(colours[n]).accessibilityLabel(chosen[n].title) }
+                    }
+                    ForEach(all) { c in GridRow { Text(c.name).foregroundStyle(Theme.soft); Text(c.a); Text(c.b) } }
+                }
+            }
+        } else { Text("One of these runs didn’t keep its settings.").font(.callout).foregroundStyle(Theme.soft) }
     }
 
     private func number(_ value: Double?, _ name: String, digits: Int = 1) -> some View {

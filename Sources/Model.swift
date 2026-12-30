@@ -285,6 +285,14 @@ struct Options: Codable, Equatable {
     }
 }
 
+/// What to prepare without starting the game.
+enum Prepare: String {
+    /// What earlier sessions used, or every pipeline of the game.
+    case recent, all = "pipelines"
+    /// All crashed Apple's converter before this WinMac.
+    static let allSince = "0.1.22"
+}
+
 /// What the game is doing, read from the end of its log.
 enum Activity: Equatable {
     case idle, starting, preparing(Int), playing(Double?)
@@ -296,7 +304,7 @@ enum Activity: Equatable {
                 return .playing(Double(line[r.upperBound...].prefix { $0.isNumber || $0 == "." }))
             }
             if line.contains("frame presented") { return .playing(nil) }
-            if line.contains(" containers ("), let r = line.range(of: "containers (") {
+            if let r = line.range(of: " containers (") ?? line.range(of: " pipelines to make (") {
                 let percent = Int(line[r.upperBound...].prefix { $0.isNumber }) ?? 0
                 return percent >= 100 ? .starting : .preparing(percent)
             }
@@ -380,7 +388,8 @@ final class Model: ObservableObject {
     private var timer: Timer?
     private var startedAt = Date.distantPast
     private var sawGame = false
-    private var preparing = false
+    private(set) var preparing: Prepare?
+    private var preparation: Process?
 
     init() {
         options = UserDefaults.standard.data(forKey: "options").flatMap { try? JSONDecoder().decode(Options.self, from: $0) } ?? Options()
@@ -535,18 +544,18 @@ final class Model: ObservableObject {
         return Paths.added ? AddedWinMac.switches(for: Paths.winmac, env) : env
     }
 
-    /// Starts the game. With `prepareOnly` WinMac translates the game's shaders and stops there, so the first real start is quick.
-    func play(prepareOnly: Bool = false) {
+    /// Starts the game. With `prepare` WinMac only makes the graphics and stops there.
+    func play(prepare: Prepare? = nil) {
         guard canStart() else { return }
         guard keepSaves() else { return }
-        if !prepareOnly, options.autoBackup, lastSave != nil, !backUp(automatic: true) { return }
+        if prepare == nil, options.autoBackup, lastSave != nil, !backUp(automatic: true) { return }
         if options.useMods, WorldMod.ready() { try? WorldMod.place(world) }
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/bash")
         p.arguments = [Paths.winmac.appendingPathComponent("tools/macos/repro-native.sh").path, options.executable.path]
         p.currentDirectoryURL = Paths.winmac
         var env = environment()
-        if prepareOnly { env["WINMAC_PREWARM"] = "only" }
+        if let prepare { env["WINMAC_PREWARM"] = prepare.rawValue }
         p.environment = env
         do {
             let fm = FileManager.default
@@ -565,7 +574,7 @@ final class Model: ObservableObject {
             }
             try p.run()
             try? out.close()
-            startedAt = Date(); sawGame = false; preparing = prepareOnly; quitting = false; crash = nil
+            startedAt = Date(); sawGame = false; preparing = prepare; preparation = prepare == nil ? nil : p; quitting = false; crash = nil
             activity = .starting
         } catch { message = "The game couldn’t start: \(error.localizedDescription)" }
     }
@@ -573,10 +582,10 @@ final class Model: ObservableObject {
     private func ended(_ status: Int32) {
         activity = .idle
         refresh()
-        if status == 0 && preparing { message = "Graphics are ready. The game starts faster now." }
+        if status == 0, preparing != nil { message = "The graphics are ready." }
         guard status != 0, status != 143, status != 137, !quitting else { return }
         var run = CrashHelp.Run()
-        run.options = options; run.opened = sawGame; run.preparing = preparing; run.fsr = fsrInstalled
+        run.options = options; run.opened = sawGame; run.preparing = preparing != nil; run.fsr = fsrInstalled
         run.mods = Mod.list().filter(\.on).map(\.name)
         let since = startedAt
         Task {
@@ -592,6 +601,18 @@ final class Model: ObservableObject {
             // A new start means the player has moved on.
             if !running { crash = help; showCrash = true }
         }
+    }
+
+    /// Ends a preparation. It runs in a chain of scripts, so everything below them goes too. What is finished stays.
+    func stopPreparing() {
+        guard let top = preparation, top.isRunning else { return }
+        quitting = true
+        let all = Self.shell("/bin/ps", ["-axo", "pid=,ppid="]).output.split(separator: "\n").map { $0.split(separator: " ").compactMap { pid_t($0) } }
+        for pid in Self.below(top.processIdentifier, all) { kill(pid, SIGTERM) }
+    }
+    /// The process and all its descendants, from pairs of process and parent.
+    nonisolated static func below(_ top: pid_t, _ all: [[pid_t]]) -> [pid_t] {
+        [top] + all.filter { $0.count == 2 && $0[1] == top && $0[0] != top }.flatMap { below($0[0], all) }
     }
 
     func forceQuit() {

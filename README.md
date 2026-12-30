@@ -31,7 +31,7 @@ Free. Apple silicon, macOS 15 or later. [All releases](https://github.com/eduard
 
 **Lets you play your way.** Change every key and mouse button, bring in a `bindings.ini` from VODKA, and choose which controller buttons the game shows. Play with a Switch 2 Pro Controller, which macOS doesn't support by itself.
 
-**Measures the speed.** The Benchmark page has the game play the same route by itself and gives you the average frame rate, the 1% low and a graph. Every run stays in a history, so you can compare any two and save the settings of a good one as a profile. It uses WinMac's own benchmark and a copy of your saves.
+**Measures the speed.** The Benchmark page has the game play the same route by itself and gives you the average frame rate, the 1% low, the slowest five seconds, the GPU time and a graph. Every run stays in a history, so you can compare any two, see which settings were different, and save the settings of a good one as a profile. It uses WinMac's own benchmark and a copy of your saves.
 
 **Looks after your saves.** They are backed up before every start, and you can go back to any backup. Saves from VODKA can be imported.
 
@@ -89,7 +89,7 @@ If you'd rather not open a downloaded app, [build it yourself](#build-it-yoursel
 That depends on your Mac and settings. WinMac does the heavy lifting and is still in development, so expect rough edges. Start with Balanced, then try Smooth if you want more speed. Ray tracing starts off on M1 to M4 and on Macs with 16 GB, because it costs many frames there. You can turn it on under Picture.
 
 **Why does the first start take so long?**
-WinMac prepares the game's graphics for your Mac. It happens again after some picture changes and updates. **Prepare Graphics** on the Setup page does it ahead of time.
+WinMac prepares the game's graphics for your Mac. It happens again after some picture changes and updates. **Prepare All** on the Setup page makes everything ahead of time, so the game stutters less in new places. It needs WinMac 0.1.22. **Prepare Recent** only makes what you met in earlier sessions.
 
 **Does it change my game files?**
 No. It reads them and leaves them where they are.

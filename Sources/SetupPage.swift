@@ -79,11 +79,20 @@ struct SetupPage: View {
                 big(installer.failure == nil ? "Install Everything" : "Try Again") { installer.setUp(model) }
             } else {
                 Text(model.game.warning == nil ? "Everything is ready" : "Your game isn’t complete yet").font(.system(size: 19, weight: .semibold))
-                Text(model.game.warning ?? "Preparing the graphics now saves the long wait at the first start. It can take several minutes and uses the whole Mac.")
+                Text(model.game.warning ?? "You can also prepare the graphics first. That way the game stutters less in new places.")
                     .foregroundStyle(Theme.soft).fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 12) {
                     big("Go to Play") { page = .play }
-                    Button("Prepare Graphics") { model.play(prepareOnly: true); page = .play }.controlSize(.large).disabled(model.running || model.game.warning != nil)
+                }
+                if model.game.warning == nil {
+                    Divider()
+                    let old = has.winmac.map { Release.newer(Prepare.allSince, than: $0) } ?? false
+                    Row(title: "Prepare graphics", detail: "Recent makes what you met in earlier sessions again, for example after an update. All makes everything for your picture settings. That takes about 5 minutes on an M5 Pro, longer on slower Macs, and a few GB." + (old ? " All needs WinMac \(Prepare.allSince)." : "")) {
+                        HStack {
+                            Button("Prepare Recent") { model.play(prepare: .recent); page = .play }
+                            Button("Prepare All") { model.play(prepare: .all); page = .play }.disabled(old)
+                        }.disabled(model.running)
+                    }
                 }
             }
             if let failure = installer.failure, !installer.busy {

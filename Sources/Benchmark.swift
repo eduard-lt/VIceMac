@@ -49,7 +49,7 @@ struct BenchScene: Decodable, Identifiable, Hashable {
 struct BenchRun: Identifiable, Equatable {
     struct Result: Decodable, Equatable {
         struct Scene: Decodable, Equatable { let id: String; let version: Int?; let name: String? }
-        struct Windows: Decodable, Equatable { let p99_ms_median: Double?; let hitches: Int? }
+        struct Windows: Decodable, Equatable { let p99_ms_median: Double?; let hitches: Int?; let fps_min: Double?; let gpu_ms_mean: Double? }
         let name: String?, comment: String?, utc: String?, app_version: String?
         let valid: Bool?, comparable: Bool?
         let reasons: [String]?
@@ -57,6 +57,8 @@ struct BenchRun: Identifiable, Equatable {
         let scene: Scene?
         let windows: Windows?
         let series: [[Double]]?
+        /// What WinMac started the game with.
+        let switches: [String: String]?
     }
     let url: URL
     let result: Result
@@ -104,6 +106,38 @@ struct BenchRun: Identifiable, Equatable {
         let percent = Int((gap / min(x, y) * 100).rounded())
         let names = fast.title == slow.title ? "The \(x > y ? "first" : "second") run" : "“\(fast.title)”"
         return names + String(format: " is %.1f fps faster, about ", gap) + "\(percent)%."
+    }
+}
+
+/// A setting two runs don't share.
+struct BenchChange: Identifiable, Equatable {
+    let id: String, name: String, a: String, b: String
+
+    /// These don't touch the picture or the speed.
+    private static let silent: Set = ["WINMAC_PREWARM_WINDOW", "WINMAC_PROMPTS", "WINMAC_PAD_RUMBLE", "WINMAC_SKIP_MOVIES", "WINMAC_SKIP_INTRO"]
+    /// Our own names, where the Picture page has one. The others come from WinMac's list.
+    private static let names = ["RAYS": "Ray tracing", "WINMAC_UPSCALER_MODE": "Sharpness", "WINMAC_OUTPUT": "Resolution", "WINMAC_CONSOLE": "Console version",
+                                "WINMAC_MOTION_BLUR": "Motion blur", "WINMAC_FIRST_PERSON": "First person", "WINMAC_DRAW_SCALE": "Object detail distance", "WINMAC_FRAME_RATE": "Frame rate limit"]
+
+    /// Nil when one of the runs didn't keep its settings.
+    static func between(_ a: BenchRun, _ b: BenchRun, knobs: [Knob]) -> [BenchChange]? {
+        guard let x = a.result.switches, let y = b.result.switches else { return nil }
+        let known = Dictionary(knobs.map { ($0.key, $0) }) { first, _ in first }
+        func word(_ key: String, _ value: String?) -> String {
+            guard let value else { return "Not set" }
+            switch key {
+            case "WINMAC_UPSCALER_MODE": return Sharpness(rawValue: value)?.title ?? value
+            case "WINMAC_CONSOLE": return Console(rawValue: value)?.title ?? value
+            case "WINMAC_OUTPUT": return value.replacingOccurrences(of: "x", with: " × ")
+            case "RAYS", "WINMAC_MOTION_BLUR", "WINMAC_FIRST_PERSON": return ["0": "Off", "1": "On"][value] ?? value
+            default: return known[key]?.label(value) ?? value
+            }
+        }
+        var all = Set(x.keys).union(y.keys).subtracting(silent).filter { x[$0] != y[$0] }.map {
+            BenchChange(id: $0, name: names[$0] ?? known[$0]?.name ?? $0, a: word($0, x[$0]), b: word($0, y[$0]))
+        }.sorted { $0.name < $1.name }
+        if let v = a.result.app_version, let w = b.result.app_version, v != w { all.insert(BenchChange(id: "version", name: "WinMac", a: v, b: w), at: 0) }
+        return all
     }
 }
 

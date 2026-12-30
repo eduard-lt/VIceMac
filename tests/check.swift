@@ -414,7 +414,7 @@ import Foundation
         func bench(_ folder: String, _ fps: Double, scene: Int = 1, valid: Bool = true, minute: Int = 0) throws {
             let at = benches.appendingPathComponent("rush-short/runs/\(folder)")
             try FileManager.default.createDirectory(at: at, withIntermediateDirectories: true)
-            try Data(#"{"name":"\#(folder)","utc":"2026-12-29T10:0\#(minute):00+00:00","valid":\#(valid),"comparable":\#(valid),"fps":\#(fps),"scene":{"id":"rush-short","version":\#(scene)},"windows":{"p99_ms_median":50.0,"hitches":2},"series":[[5.0,29.5],[10.0,31]]}"#.utf8).write(to: at.appendingPathComponent("result.json"))
+            try Data(#"{"name":"\#(folder)","utc":"2026-12-29T10:0\#(minute):00+00:00","valid":\#(valid),"comparable":\#(valid),"fps":\#(fps),"scene":{"id":"rush-short","version":\#(scene)},"windows":{"p99_ms_median":50.0,"hitches":2,"fps_min":25.5,"gpu_ms_mean":31.2},"app_version":"0.1.2\#(minute)","switches":{"RAYS":"1","WINMAC_UPSCALER_MODE":"\#(minute == 1 ? "50%" : "balanced")","WINMAC_PROMPTS":"\#(folder)"\#(minute == 1 ? ",\"WINMAC_NEW\":\"1\"" : "")},"series":[[5.0,29.5],[10.0,31]]}"#.utf8).write(to: at.appendingPathComponent("result.json"))
         }
         try bench("a", 30); try bench("b", 33, minute: 1); try bench("c", 31, minute: 2); try bench("d", 40, scene: 2, minute: 3); try bench("e", 40, valid: false, minute: 4)
         try FileManager.default.createDirectory(at: benches.appendingPathComponent("rush-short/runs/unfinished"), withIntermediateDirectories: true)
@@ -428,6 +428,11 @@ import Foundation
         BenchRun.keep(tried, output: "PHASE done\nResult saved: \(benches.path)/rush-short/runs/a/result.json\nDone")
         let again = BenchRun.all(in: benches)
         expect(again.last?.options == tried && again.first?.options == nil, "a run keeps the settings it was made with")
+        let differ = BenchChange.between(byName["a"]!, byName["b"]!, knobs: [])!
+        expect(differ.map(\.name) == ["WinMac", "Sharpness", "WINMAC_NEW"] && differ[1].a == "Balanced" && differ[1].b == "Faster" && differ[2].a == "Not set", "two runs name the settings they don’t share")
+        expect(BenchChange.between(byName["a"]!, byName["a"]!, knobs: [])! == [] && byName["a"]!.result.windows?.fps_min == 25.5, "equal runs have no differences")
+        expect(Activity.read("x: 26503 of 26503 containers (100%), 1 s\nx: 1893 of 25453 pipelines to make (7%), 3 s; 1893 resolved") == .preparing(7), "the second part of a full preparation is read")
+        expect(Set(Model.below(10, [[10, 1], [11, 10], [12, 11], [13, 1], [14, 10]])) == [10, 11, 12, 14], "stopping reaches the scripts’ children and nothing else")
         var progress = BenchProgress(); progress.read("PHASE preparing\nPHASE loading\nPHASE measuring\nPROGRESS 15 60\n")
         expect(progress.part == 0.25 && progress.text == "Measuring, 15 of 60 seconds", "benchmark progress is read")
         var modded = Options(); modded.useMods = true
