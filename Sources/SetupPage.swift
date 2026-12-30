@@ -119,7 +119,7 @@ struct SetupPage: View {
             part("Rosetta 2", has.rosetta, has.rosetta ? "Installed" : "Apple’s translator for Intel programs") {}
             part("Game Porting Toolkit", has.toolkit != nil || has.appleFiles, has.appleFiles ? "Already in the engine, and kept when WinMac updates" : has.toolkit != nil ? "Found" : "A free download from Apple") {}
             part("WinMac", has.winmac != nil, has.winmac.map { "Version \($0)" + (Paths.added ? " in \(AddedWinMac.short(Paths.winmac.path))" : "") } ?? "Installed from GitHub into \(Paths.winmac.path.replacingOccurrences(of: Paths.home.path, with: "~"))") {}
-            part("Engine", has.engine, has.engine ? "Matches this version of WinMac" : "Wine and the graphics parts, ready-built") {}
+            part("Engine", has.engine, has.engine ? (Paths.added && AddedWinMac.buildsItself(Paths.winmac) ? "Wine is there. The rest is built from the code in this folder" : "Matches this version of WinMac") : "Wine and the graphics parts, ready-built") {}
             part("Free space", has.freeGB >= 10, "\(has.freeGB) GB. The engine needs 4 GB, and graphics files grow as you play") {}
         }
     }

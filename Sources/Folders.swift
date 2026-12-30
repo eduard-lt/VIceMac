@@ -41,6 +41,9 @@ struct AddedWinMac: Codable, Equatable, Identifiable {
 
     static func isCheckout(_ folder: URL) -> Bool { FileManager.default.fileExists(atPath: folder.appendingPathComponent(".git").path) }
 
+    /// Not for the official folder: there the ready-built program runs, also in a checkout.
+    static func buildsItself(_ folder: URL) -> Bool { Paths.env["VICEMAC_WINMAC"] == nil && folder.path != Paths.official.path && isCheckout(folder) }
+
     /// A checkout with the ready-built engine would run the official program and leave the changes in its code out.
     static func switches(for folder: URL, _ env: [String: String]) -> [String: String] {
         guard isCheckout(folder) else { return env }

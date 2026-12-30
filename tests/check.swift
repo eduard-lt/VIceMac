@@ -433,6 +433,10 @@ import Foundation
         expect(AddedWinMac.switches(for: fork, ["PATH": "/bin"]) == ["PATH": "/bin"], "a copy without git keeps its ready-built engine")
         try plant("My Fork+/.git", "gitdir: elsewhere")
         let built = AddedWinMac.switches(for: fork, ["PATH": "/bin"])
+        try plant("My Fork+/target/engine/engine.json", #"{"version":"0.1.20"}"#)
+        expect(denied(fork).isEmpty, "a checkout may use the engine of another version, since it builds the rest")
+        try fm.removeItem(at: fork.appendingPathComponent("target/wine-cx"))
+        expect(denied(fork).contains("no engine"), "but not without Wine")
         expect(built["WINMAC_PREBUILT"] == "0" && built["PATH"]!.hasSuffix("/.cargo/bin:/bin") && AddedWinMac.switches(for: fork, ["WINMAC_PREBUILT": "1"])["WINMAC_PREBUILT"] == "1", "a checkout runs its own code, unless the player says otherwise")
         func finds(_ line: String) -> Bool { line.range(of: AddedWinMac.pattern(["/a/WinMac", "/b/My Fork+"]), options: .regularExpression) != nil }
         expect(finds("/b/My Fork+/target/x/release/winmac.exe run --execute g") && finds("bash /a/WinMac/tools/macos/winmac.sh run") && !finds("/c/WinMac/tools/macos/winmac.sh run"), "a game from any WinMac in the list is noticed")

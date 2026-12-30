@@ -118,7 +118,8 @@ struct Installed: Equatable {
     static func engineReady(for version: String, in folder: URL = Paths.winmac) -> Bool {
         let target = folder.appendingPathComponent("target")
         guard FileManager.default.fileExists(atPath: target.appendingPathComponent("wine-cx/bin/wine").path) else { return false }
-        guard let built = readyBuiltVersion(in: folder) else { return true }
+        // A fork builds the program and the graphics parts itself, so only Wine is used from the engine.
+        guard let built = readyBuiltVersion(in: folder), !AddedWinMac.buildsItself(folder) else { return true }
         return built == version
     }
 
