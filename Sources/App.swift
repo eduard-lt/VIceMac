@@ -218,26 +218,51 @@ struct PlayPage: View {
                     }.buttonStyle(.plain).disabled(model.running || installer.busy || model.problem != nil).keyboardShortcut(.defaultAction)
                 }
                 if case .preparing(let n) = model.activity { ProgressView(value: Double(n), total: 100) }
-                HStack(spacing: 10) {
+                Flow(spacing: 10) {
                     ProfileMenu()
                     chip(model.options.console.symbol, model.options.console.title, .picture)
                     chip(model.options.lighting.symbol, model.options.lighting.title, .picture)
                     chip("display", model.options.picture.title, .picture)
                     chip("sparkles", model.installingFSR ? "Installing FSR 4…" : model.options.fsr4 && model.fsrInstalled ? "FSR 4" : "MetalFX", .picture)
+                    chip("square.stack.3d.forward.dottedline.fill", frames, .picture).help("Frame generation")
+                    if model.redstoneStep != nil { chip("hourglass", "Preparing Redstone…", .picture) }
+                    else if model.redstoneReady, model.options.frameGeneration, model.options.redstone, model.redstoneNeedsNeural {
+                        button("exclamationmark.triangle.fill", "Prepare Redstone") { model.setUpRedstone() }.disabled(model.running || installer.busy)
+                            .help("Redstone’s Neural Engine part has to be prepared once for each resolution, and after a macOS update")
+                    }
+                    if ARM64.supported { chip("cpu", model.arm64 ? "ARM64 Wine" : "Rosetta 2", .setup).help("What runs the game on this Mac") }
                     chip("gamecontroller.fill", pads.list.first(where: \.sony)?.name ?? pads.list.first?.name ?? "No controller", .controller)
                     if model.options.useExtra, !model.options.extra.isEmpty { chip("slider.horizontal.3", "\(model.options.extra.count) advanced", .advanced) }
                     if model.options.useMods { chip(Page.mods.symbol, "Mods on", .mods) }
+                    if let last = model.sessions.first { chip(Page.history.symbol, "Last time \(Int(last.fps.rounded())) fps", .history) }
+                    if model.problem == nil {
+                        Menu {
+                            Button("Prepare Recent") { model.play(prepare: .recent) }
+                            Button("Prepare All") { model.play(prepare: .all) }.disabled(installer.installed.winmac.map { Release.newer(Prepare.allSince, than: $0) } ?? true)
+                        } label: {
+                            Label("Prepare graphics", systemImage: "wand.and.stars").font(.callout).padding(.horizontal, 12).frame(height: 32)
+                                .background(Theme.panel, in: Capsule()).contentShape(Capsule())
+                        }.menuStyle(.button).buttonStyle(.plain).fixedSize().disabled(model.running || installer.busy)
+                            .help("Recent makes what you met in earlier sessions. All makes everything and takes longer. Fewer stutters after it")
+                    }
                     if let new = installer.newApp { chip("arrow.down.circle.fill", "VIceMac \(new.version) is out", .setup) }
                     if let new = installer.available { chip("arrow.down.circle.fill", "WinMac \(new.version) is out", .setup) }
-                    Spacer()
-                }
+                }.frame(maxWidth: .infinity, alignment: .leading)
             }.padding(.horizontal, 28).padding(.top, 14).padding(.bottom, 26)
         }
-        .onAppear { model.refresh(); brightScreen = HDRTip.brightScreen }
+        .onAppear { model.refresh(); model.sessions = Session.all(); brightScreen = HDRTip.brightScreen }
     }
 
-    func chip(_ symbol: String, _ text: String, _ target: Page) -> some View {
-        Button { page = target } label: {
+    private var frames: String {
+        let o = model.options
+        if !o.frameGeneration { return "No frame generation" }
+        return (o.redstone && model.redstoneReady ? "Redstone" : "MetalFX") + " frames" + (o.steadyRate > 0 && Options.hasSteadyRate() ? ", steady \(o.steadyRate)" : "")
+    }
+
+    func chip(_ symbol: String, _ text: String, _ target: Page) -> some View { button(symbol, text) { page = target } }
+
+    private func button(_ symbol: String, _ text: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
             Label(text, systemImage: symbol).font(.callout).padding(.horizontal, 12).frame(height: 32)
                 .background(Theme.panel, in: Capsule()).contentShape(Capsule())
         }.buttonStyle(.plain)
@@ -245,6 +270,24 @@ struct PlayPage: View {
 }
 
 // MARK: Shared pieces
+
+/// A row that goes on in the next line when it is full.
+struct Flow: Layout {
+    var spacing: CGFloat
+    private func places(_ width: CGFloat, _ views: Subviews) -> (points: [CGPoint], size: CGSize) {
+        var points: [CGPoint] = [], x: CGFloat = 0, y: CGFloat = 0, line: CGFloat = 0, widest: CGFloat = 0
+        for size in views.map({ $0.sizeThatFits(.unspecified) }) {
+            if x > 0, x + size.width > width { x = 0; y += line + spacing; line = 0 }
+            points.append(CGPoint(x: x, y: y)); widest = max(widest, x + size.width)
+            x += size.width + spacing; line = max(line, size.height)
+        }
+        return (points, CGSize(width: widest, height: y + line))
+    }
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { places(proposal.width ?? .infinity, subviews).size }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (view, p) in zip(subviews, places(bounds.width, subviews).points) { view.place(at: CGPoint(x: bounds.minX + p.x, y: bounds.minY + p.y), proposal: .unspecified) }
+    }
+}
 
 struct Scroller<Content: View>: View {
     let title: String
@@ -447,7 +490,7 @@ struct PicturePage: View {
             if model.options.redstone {
                 if !Redstone.sizes.contains(size) { note("AMD Redstone doesn’t have this resolution, so MetalFX makes the frames.") }
                 else if model.redstoneNeedsNeural {
-                    Row(title: "Neural Engine", detail: "Has to be prepared once for each resolution. Until then the graphics chip does the work.") {
+                    Row(title: "Neural Engine", detail: "Has to be prepared once for each resolution, and again after a macOS update. Until then the graphics chip does the work.") {
                         Button("Prepare") { model.setUpRedstone() }.disabled(model.running || installer.busy)
                     }
                 }

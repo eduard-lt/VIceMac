@@ -29,13 +29,20 @@ enum Redstone {
     static let sizes: Set = ["1280x720", "1920x1080", "2560x1440", "3840x2160", "1728x1080", "2304x1440", "3456x2160"]
 
     /// How its last test on this Mac went. Nil when it isn't there or wasn't tested.
-    private static func tested(_ file: URL) -> Bool? {
-        let all = (try? Data(contentsOf: file)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
-        return (all?["tested"] as? [String: Any])?["ok"] as? Bool
+    private static func tested(_ file: URL) -> [String: Any]? {
+        (try? Data(contentsOf: file)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }?["tested"] as? [String: Any]
     }
-    static func ready(in folder: URL = folder) -> Bool { tested(folder.appendingPathComponent("redstone.json")) == true }
-    /// Whether the Neural Engine can do its work at this size. Nil before that was prepared, false when its test failed.
-    static func neural(_ size: String, in folder: URL = folder) -> Bool? { tested(folder.appendingPathComponent("neural/\(size)/redstone.json")) }
+    /// Such as "26D5036g". Changes with every macOS update.
+    static let macOSBuild: String = {
+        var text = [CChar](repeating: 0, count: 64), size = 64
+        return sysctlbyname("kern.osversion", &text, &size, nil, 0) == 0 ? String(cString: text) : ""
+    }()
+    static func ready(in folder: URL = folder) -> Bool { tested(folder.appendingPathComponent("redstone.json"))?["ok"] as? Bool == true }
+    /// Whether the Neural Engine can do its work at this size. Nil before that was prepared for this macOS, false when its test failed.
+    static func neural(_ size: String, in folder: URL = folder, build: String = macOSBuild) -> Bool? {
+        guard let test = tested(folder.appendingPathComponent("neural/\(size)/redstone.json")), test["build"] as? String == build else { return nil }
+        return test["ok"] as? Bool
+    }
 
     /// The reason its script gave for stopping.
     static func reason(_ output: String) -> String {
