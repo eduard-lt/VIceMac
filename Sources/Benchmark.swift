@@ -54,6 +54,8 @@ struct BenchRun: Identifiable, Equatable {
         let valid: Bool?, comparable: Bool?
         let reasons: [String]?
         let fps: Double?
+        /// From WinMac 0.1.23 on: the slowest hundredth of all real frames.
+        let low1_fps: Double?
         let scene: Scene?
         let windows: Windows?
         let series: [[Double]]?
@@ -80,8 +82,8 @@ struct BenchRun: Identifiable, Equatable {
     var date: Date? { result.utc.flatMap { ISO8601DateFormatter().date(from: $0) } }
     /// Nil when the run was disturbed or stopped early.
     var fps: Double? { result.valid == true ? result.fps.flatMap { $0 > 0 ? $0 : nil } : nil }
-    /// 99 of 100 frames come at least this fast, in the middle one of the five-second stretches.
-    var low: Double? { result.windows?.p99_ms_median.flatMap { $0 > 0 ? 1000 / $0 : nil } }
+    /// 99 of 100 frames come at least this fast. Older runs only have the middle one of the five-second stretches.
+    var low: Double? { result.low1_fps.flatMap { $0 > 0 ? $0 : nil } ?? result.windows?.p99_ms_median.flatMap { $0 > 0 ? 1000 / $0 : nil } }
     /// Seconds into the route, and the speed over the five seconds before.
     var points: [(time: Double, fps: Double)] { (result.series ?? []).compactMap { $0.count == 2 ? ($0[0], $0[1]) : nil } }
 
@@ -165,7 +167,7 @@ extension Options {
     /// The settings that matter most for speed, kept with a run.
     func summary(fsrInstalled: Bool) -> String {
         [console.title, picture.title, "\(Int((sharpness.share * 100).rounded()))% sharpness", lighting == .rays ? "ray tracing" : "simple lighting",
-         fsr4 && fsrInstalled ? "FSR 4" : "MetalFX", frameGeneration ? "frame generation" : nil,
+         fsr4 && fsrInstalled ? "FSR 4" : "MetalFX", frameGeneration ? "frame generation" + (steadyRate > 0 && Self.hasSteadyRate() ? " at \(steadyRate)" : "") : nil,
          useExtra && !extra.isEmpty ? "\(extra.count) advanced" : nil].compactMap { $0 }.joined(separator: ", ")
     }
 

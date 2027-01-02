@@ -190,11 +190,37 @@ final class Installer: ObservableObject {
             try FileManager.default.copyItem(at: Paths.winmac.appendingPathComponent("tools/macos/launcher/update.sh"), to: script)
             defer { try? FileManager.default.removeItem(at: script) }
             self.enter(.winmac, "Updating WinMac")
+            // Its package fits one version only. One built from source stays as it is.
+            let arm64 = ARM64.supported && ARM64.version() != nil, fsr = model.fsrAnywhere
             let output = try await self.script(script.path, [Paths.winmac.path, zip.path, release.tag_name])
             self.available = nil
             try await self.installMissing()
-            if output.contains("FSR 4 bridge was not rebuilt") { model.installFSR() }
+            if arm64 {
+                do { try await self.addARM64() } catch is CancellationError {} catch {
+                    self.failure = "WinMac is updated, but Native ARM64 Wine isn’t: \(error.localizedDescription) The game uses Rosetta 2 until you install it again."
+                }
+            }
+            if output.contains("FSR 4 bridge was not rebuilt") || (arm64 && fsr) { model.installFSR() }
+            // Made again from what is there when the new version needs it.
+            if model.redstoneReady { model.setUpRedstone() }
         }
+    }
+
+    /// Adds the Wine that needs no Rosetta, or brings it to this version of WinMac.
+    func installARM64(_ model: Model) {
+        start(model) {
+            let fsr = model.fsrAnywhere
+            try await self.addARM64()
+            model.options.arm64 = true
+            // FSR 4 needs a part of its own for it.
+            if fsr { model.installFSR() }
+        }
+    }
+
+    private func addARM64() async throws {
+        let dmg = try await toolkit()
+        enter(.engine, "Installing Native ARM64 Wine")
+        _ = try await script(Paths.winmac.appendingPathComponent(ARM64.script).path, ["--dmg", dmg.path])
     }
 
     func checkApp(manual: Bool = false) {
@@ -231,7 +257,7 @@ final class Installer: ObservableObject {
         guard !busy else { return }
         guard !Paths.added else { failure = "VIceMac doesn’t install or update anything in a folder you added."; return }
         guard !model.running, !Model.gameRunning() else { model.message = "Close the game first."; return }
-        guard !model.installingFSR else { model.message = "Wait until FSR 4 is installed."; return }
+        guard !model.installingFSR, model.redstoneStep == nil else { model.message = "Wait until \(model.installingFSR ? "FSR 4" : "AMD Redstone") is installed."; return }
         failure = nil; enter(.rosetta, "Checking this Mac")
         try? FileManager.default.createDirectory(at: Self.log.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? Data().write(to: Self.log)

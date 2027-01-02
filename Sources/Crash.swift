@@ -23,6 +23,8 @@ struct CrashHelp: Identifiable {
         var game = GameCheck.complete
         var free: Int64?
         var fsr = false
+        /// It ran without Rosetta.
+        var arm64 = false
         var mods: [String] = []
         var memoryGB = Options.macMemoryGB
         var macOS = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
@@ -38,7 +40,7 @@ struct CrashHelp: Identifiable {
 
         let modsOff = Tip(text: "Start once without mods, to see if one of them is the cause.", button: "Turn Off Mods") { $0.useMods = false }
         let extraOff = Tip(text: "Start once without your \(o.extra.count) advanced setting\(o.extra.count == 1 ? "" : "s").", button: "Pause Them") { $0.useExtra = false }
-        func suspects() { if o.useMods { tips.append(modsOff) }; if o.useExtra, !o.extra.isEmpty { tips.append(extraOff) } }
+        func suspects() { if run.arm64 { tips.append(Tip(text: "Start once with Rosetta 2 instead of Native ARM64 Wine.", button: "Use Rosetta") { $0.arm64 = false }) }; if o.useMods { tips.append(modsOff) }; if o.useExtra, !o.extra.isEmpty { tips.append(extraOff) } }
         func lighter() {
             if o.console != .seriesS { tips.append(Tip(text: "Use the Series S version. It needs much less memory.", button: "Use Series S") { $0.console = .seriesS; $0.resolution = nil }) }
             else if o.picture == .p1440 { tips.append(Tip(text: "Lower the resolution to 1080p.", button: "Use 1080p") { $0.resolution = .p1080 }) }

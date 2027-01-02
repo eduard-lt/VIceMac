@@ -9,6 +9,7 @@ struct Profile: Codable, Identifiable, Equatable {
     func applied(to now: Options) -> Options {
         var o = options
         o.game = now.game; o.icon = now.icon; o.prompts = now.prompts; o.vibration = now.vibration; o.useMods = now.useMods
+        o.arm64 = now.arm64
         o.autoBackup = now.autoBackup; o.autoUpdateCheck = now.autoUpdateCheck; o.memorySaver = now.memorySaver
         return o
     }
@@ -31,7 +32,7 @@ enum Preset: String, CaseIterable, Identifiable {
     func applied(to now: Options, memoryGB: Int = Options.macMemoryGB, chip: String = Lighting.macChip) -> Options {
         var o = now
         o.console = .seriesS; o.lighting = .standard(chip: chip, memoryGB: memoryGB); o.resolution = nil; o.sharpness = .sharp
-        o.frameLimit = 30; o.frameGeneration = self != .battery; o.viewDistance = 0.7; o.fsr4 = true
+        o.frameLimit = 30; o.frameGeneration = self != .battery; o.steadyRate = Options.standardSteadyRate(chip: chip); o.viewDistance = 0.7; o.fsr4 = true
         switch self {
         case .balanced: break
         case .smooth: o.lighting = .fill; o.sharpness = .fast; o.frameLimit = 60

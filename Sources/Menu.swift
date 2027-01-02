@@ -7,6 +7,7 @@ struct MenuChoice: Identifiable, Equatable {
     /// Its name in the file, the switch it beats, our name for it, and what the game does without that switch.
     private static let winners: [(key: String, beats: String, name: String, usual: String)] = [
         ("frame_rate", "WINMAC_FRAME_RATE", "Frame rate limit", "30"),
+        ("anti_lag", "WINMAC_ANTI_LAG", "Anti-lag", "1"),
         ("detail_distance", "WINMAC_DRAW_SCALE", "Object detail distance", "0.7"),
         ("frame_counter", "WINMAC_METAL_FPS_OVERLAY", "Frame rate counter", "1"),
         ("hdr", "WINMAC_HDR", "HDR", "0"),

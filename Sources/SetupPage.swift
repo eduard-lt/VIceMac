@@ -21,7 +21,7 @@ struct SetupPage: View {
             if let new = installer.newApp { newApp(new) }
             if let new = installer.available, !installer.busy, ready { update(new) }
             main
-            if installer.looked { parts; if Paths.env["VICEMAC_WINMAC"] == nil { versions }; StoragePanel() }
+            if installer.looked { parts; arm64; if Paths.env["VICEMAC_WINMAC"] == nil { versions }; StoragePanel() }
             updates
             icon
             help
@@ -138,6 +138,23 @@ struct SetupPage: View {
             Image(systemName: ok ? "checkmark.circle.fill" : "circle.dashed").font(.system(size: 18)).foregroundStyle(ok ? Theme.pink : Theme.soft)
                 .accessibilityLabel(ok ? "Ready" : "Missing")
             Row(title: title, detail: detail, control: control)
+        }
+    }
+
+    // MARK: Without Rosetta
+
+    @ViewBuilder private var arm64: some View {
+        if has.complete, model.arm64Ready {
+            Panel { Switch(title: "Native ARM64 Wine", detail: "Runs the game without Rosetta 2. Off goes back to Rosetta. Both use the same saves, but each prepares its own graphics.", on: $model.options.arm64).disabled(model.running || installer.busy) }
+        } else if has.complete, ARM64.supported, !Paths.added {
+            let known = FileManager.default.fileExists(atPath: Paths.winmac.appendingPathComponent(ARM64.script).path)
+            Panel {
+                Row(title: "Native ARM64 Wine", detail: known ? "Runs the game without Rosetta 2, which WinMac recommends on macOS 27. Downloads about 110 MB from GitHub and needs 4 GB. You can switch back at any time."
+                                                             : "Runs the game without Rosetta 2. It comes with WinMac 0.1.23, so update first.") {
+                    Button(ARM64.here() ? "Install Again" : "Install") { installer.installARM64(model) }.controlSize(.large)
+                        .disabled(!known || model.running || installer.busy || model.installingFSR || model.redstoneStep != nil)
+                }
+            }
         }
     }
 

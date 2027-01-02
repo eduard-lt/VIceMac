@@ -149,7 +149,7 @@ struct StoragePanel: View {
         }
         .task(id: model.options.game) { await model.measure() }
         .confirmationDialog("Clean up the prepared graphics?", isPresented: $cleaning) {
-            if !Storage.leftovers().isEmpty { Button("Remove Old Ones") { model.clearGraphics(everything: false) } }
+            if Storage.caches.contains(where: { !Storage.leftovers(in: $0).isEmpty }) { Button("Remove Old Ones") { model.clearGraphics(everything: false) } }
             Button("Start Fresh", role: .destructive) { model.clearGraphics(everything: true) }
         } message: {
             Text("WinMac prepares the game’s graphics for each of its versions and leaves the old ones behind. Removing those changes nothing else. Start Fresh removes all of them, which can help if the game got slower or looks wrong after an update. The next start then takes several minutes. Your saves, settings and mods stay.")

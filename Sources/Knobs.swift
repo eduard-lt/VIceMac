@@ -15,7 +15,7 @@ struct Knob: Decodable, Identifiable, Equatable {
                             "WINMAC_FRAME_RATE", "RAYS", "WINMAC_OUTPUT", "WINMAC_UPSCALER_MODE", "WINMAC_FSR4_MODE", "WINMAC_METALFX_SHARPNESS",
                             "WINMAC_DARK_EDGES", "WINMAC_EXPOSURE_REALTIME", "WINMAC_HDR_SCENE_WHITE", "WINMAC_HDR_SHADOWS", "WINMAC_METAL_HUD_SCALE",
                             "WINMAC_FULL_SUN_SHADOWS", "WINMAC_FULL_REFLECTIONS", "WINMAC_METALFX_CALM", "WINMAC_HAIR_ROWS", "WINMAC_LEAN_SHADERS"]
-    /// Left out: these move the saves away from the backups here, or start a Wine that VIceMac doesn't install.
+    /// Left out: these move the saves away from the backups here, or choose the Wine, which the Setup page does.
     static let refused: Set = ["WINMAC_SAVES_FOLDER", "WINMAC_DATA_DIR", "WINMAC_CONFIG", "WINMAC_WINE_ARM64", "WINMAC_WINE_RUNTIME"]
 
     static func load(_ file: URL = file) -> [Knob] {

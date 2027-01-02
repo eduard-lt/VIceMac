@@ -5,26 +5,30 @@ import Foundation
 // check            quick checks, no network
 // check install    installs WinMac into $VICEMAC_WINMAC, then stops at the engine
 // check update     updates the WinMac in $VICEMAC_WINMAC to the newest release
+// check arm64      adds Native ARM64 Wine there
+// check redstone   sets up AMD Redstone in $VICEMAC_SUPPORT
 @main struct Check {
     static func expect(_ ok: Bool, _ what: String) { print(ok ? "ok    \(what)" : "FAIL  \(what)"); if !ok { exit(1) } }
 
     @MainActor static func main() async throws {
         switch CommandLine.arguments.dropFirst().first {
-        case "install", "update":
+        case "install", "update", "arm64", "redstone":
             guard Paths.env["VICEMAC_WINMAC"] != nil, Paths.env["VICEMAC_SUPPORT"] != nil else { print("Set VICEMAC_WINMAC and VICEMAC_SUPPORT to test folders."); exit(2) }
             let model = Model(), installer = Installer()
             if CommandLine.arguments[1] == "update" {
                 installer.available = try await Release.latest()
                 installer.update(model)
+            } else if CommandLine.arguments[1] == "arm64" { installer.installARM64(model)
+            } else if CommandLine.arguments[1] == "redstone" { model.setUpRedstone()
             } else { installer.setUp(model) }
             var last = ""
-            while installer.busy {
-                let now = "\(installer.stage!) \(installer.detail) \(installer.percent.map { "\(Int($0))%" } ?? "")"
+            while installer.busy || model.installingFSR || model.redstoneStep != nil {
+                let now = installer.stage.map { "\($0) \(installer.detail) \(installer.percent.map { "\(Int($0))%" } ?? "")" } ?? model.redstoneStep ?? model.fsr?.text ?? ""
                 if now != last { print(now); last = now }
                 if installer.stage == .toolkit { installer.cancelWaiting() }
                 try await Task.sleep(for: .milliseconds(200))
             }
-            print("failure:", installer.failure ?? "none"); print(installer.installed)
+            print("failure:", installer.failure ?? "none"); print("message:", model.message ?? "none"); print("ARM64 Wine \(model.arm64), FSR 4 \(model.fsrInstalled), Redstone \(model.redstoneReady), needs the Neural Engine prepared \(model.redstoneNeedsNeural)"); print(installer.installed)
         default:
             let p = Process(), pipe = Pipe(), start = Date()
             p.executableURL = URL(fileURLWithPath: "/bin/bash"); p.arguments = ["-c", "sleep 20 & echo one; echo; printf two"]
@@ -123,6 +127,32 @@ import Foundation
         expect(Model.findGame(in: top.deletingLastPathComponent().appendingPathComponent("none")) == nil, "a missing folder is not the game")
         try mods(top)
         try saves(top)
+    }
+
+    /// The history of play sessions.
+    static func sessions(_ top: URL) throws {
+        let began = ISO8601DateFormatter().date(from: "2027-01-02T13:00:00Z")!
+        func played(_ n: Int) -> String { (1...n).map { i in
+            let stamp = "\u{1B}[2m2027-01-02T13:00:\(String(format: "%02d", i * 5)).500000Z\u{1B}[0m INFO winmac_gpu::metal: metal frame "
+            return stamp + "summary \u{1B}[3mframe\u{1B}[0m=9 fps=\(i * 10).0 frame_ms=1 hitches=2 held_poll=0\n" + stamp + "times frame=9 count=100 tenths_ms=" + (Array(repeating: "250", count: 97) + ["500", "500", "9999"]).joined(separator: ",")
+        }.joined(separator: "\n") }
+        func session(_ n: Int, _ start: Date = began) -> Session? { Session.read(played(n), start: start, heats: [.init(at: 5, celsius: 80, hot: false), .init(at: 15, celsius: 95.5, hot: true)], options: Options(), summary: "x", winmac: "0.1.23") }
+        let one = session(6)!
+        expect(one.fps == 35 && one.low == 20 && one.stutters == 12 && one.seconds == 30.5 && one.speeds.count == 6, "a session is read from the log")
+        expect(one.hottest == 95.5 && one.hotShare == 0.5 && session(5) == nil, "with its heat, and very short ones are left out")
+        let past = top.appendingPathComponent("sessions")
+        for i in 0..<Session.kept + 2 { try session(6, began.addingTimeInterval(Double(i) * 100))!.save(in: past) }
+        let had = Session.all(in: past)
+        expect(had.count == Session.kept && had[0].start == began.addingTimeInterval(Double(Session.kept + 1) * 100) && had[0].speeds == session(6, had[0].start)!.speeds, "the newest 50 are kept")
+        expect(Sensors.chip("PMU tdie1") && !Sensors.chip("gas gauge battery") && !Sensors.chip("PMU tcal") && !Sensors.sensible(-9201), "only real chip temperatures count")
+        let began2 = Date(), celsius = Sensors.hottest(), first = Date().timeIntervalSince(began2), again = Date(); _ = Sensors.hottest()
+        print("info  the chip has \(celsius.map { String(format: "%.1f °C", $0) } ?? "no readable sensors"), first look \(Int(first * 1000)) ms, then \(Int(Date().timeIntervalSince(again) * 1000)) ms")
+        // The player's last log, only read.
+        if FileManager.default.fileExists(atPath: Paths.log.path) {
+            let lines = Model.shell("/usr/bin/grep", ["-aE", "metal frame (summary|times)", Paths.log.path]).output, from = Date()
+            let real = Session.read(lines, start: from, heats: [], options: Options(), summary: "", winmac: nil)
+            print("info  the last log gives \(real.map { String(format: "%.1f fps, 1%% low %.1f, %d stutters", $0.fps, $0.low ?? 0, $0.stutters) } ?? "no session") from \(lines.utf8.count / 1000) kB in \(Int(Date().timeIntervalSince(from) * 1000)) ms")
+        }
     }
 
     static func keys() throws {
@@ -393,6 +423,40 @@ import Foundation
         expect(Array(seen[0..<4]) == Array("VPD1".utf8) && seen[8] == 1 && Array(seen[12..<24]) == sent12, "the plugin finds it in the shared file")
         expect((try? Data(contentsOf: pads.appendingPathComponent(PadFile.plugin)))?.prefix(2) == Data("MZ".utf8) && Mod.list(pads).map(\.name) == [PadFile.plugin], "the plugin is put in place")
         expect(SHA256.hash(data: try Data(contentsOf: URL(fileURLWithPath: "Plugin/pad.c"))).map { String(format: "%02x", $0) }.joined() == PadPlugin.source, "the built plugin is from the current pad.c")
+
+        // What came with WinMac 0.1.23
+        func m5(_ o: Options, _ chip: String = "Apple M5 Pro", fsr: Bool = false) -> [String: String] { o.switches(fsrInstalled: fsr, chip: chip) }
+        var new = Options(); new.steadyRate = 80; new.antiLag = false; new.calmMotion = true; new.redstone = true; new.arm64 = false
+        new = try JSONDecoder().decode(Options.self, from: JSONEncoder().encode(new))
+        expect(m5(new)["WINMAC_METALFX_FG_TARGET"] == "80" && m5(new)["WINMAC_ANTI_LAG"] == "0" && m5(new)["WINMAC_REDSTONE_FG"] == "1" && !new.arm64, "the steady rate, anti-lag, Redstone and the Wine are kept and sent")
+        expect(m5(new)["WINMAC_METALFX_FAST"] == "1" && m5(new, fsr: true)["WINMAC_METALFX_FAST"] == nil, "calmer motion is left out with FSR 4")
+        expect(m5(new, "Apple M4 Max")["WINMAC_METALFX_FG_TARGET"] == nil && m5(new, "Apple M4 Max")["WINMAC_METALFX_FAST"] == nil, "M1 to M4 don’t get what was made for M5")
+        new.frameGeneration = false
+        expect(m5(new)["WINMAC_METALFX_FG_TARGET"] == "0" && m5(new)["WINMAC_REDSTONE_FG"] == nil, "nothing of it without frame generation")
+        expect(Preset.balanced.applied(to: new, chip: "Apple M5").steadyRate == 60 && Preset.balanced.applied(to: new, chip: "Apple M3").steadyRate == 0, "the profiles hold 60 on M5 only")
+        let earlier = try JSONDecoder().decode(Options.self, from: Data(#"{"revision":2}"#.utf8))
+        expect(earlier.steadyRate == 0 && earlier.antiLag && !earlier.redstone && earlier.arm64, "saved settings from before don’t change by themselves")
+        expect(Profile(name: "A", options: Options()).applied(to: new).arm64 == false, "profiles leave the Wine alone")
+        expect(MenuChoice.wins(["anti_lag": "off"], over: Options().switches(fsrInstalled: false)).map(\.id) == ["anti_lag"], "anti-lag turned off in the game is named")
+        let wm = top.appendingPathComponent("arm64"), wine = wm.appendingPathComponent("target/wine-arm64/bin/wine"), stamp = wm.appendingPathComponent("target/wine-arm64/winmac-arm64.json")
+        func put(_ text: String, _ url: URL) throws { try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true); try Data(text.utf8).write(to: url) }
+        try put("", wm.appendingPathComponent("tools/macos/repro-native.sh")); try put("version = \"0.1.23\"\n", wm.appendingPathComponent("Cargo.toml"))
+        expect(!ARM64.ready(in: wm), "no ARM64 Wine, no switch")
+        try put("x", wine); try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: wine.path)
+        expect(ARM64.ready(in: wm), "one built from source counts")
+        try put(#"{"version":"0.1.22"}"#, stamp); let stale = ARM64.ready(in: wm)
+        try put(#"{"version":"0.1.23"}"#, stamp)
+        expect(!stale && ARM64.ready(in: wm), "a ready-built one only for its own WinMac")
+        let red = top.appendingPathComponent("redstone")
+        try put(#"{"tested":{}}"#, red.appendingPathComponent("redstone.json")); let untested = Redstone.ready(in: red)
+        try put(#"{"tested":{"ok":true}}"#, red.appendingPathComponent("redstone.json")); try put(#"{"tested":{"ok":false}}"#, red.appendingPathComponent("neural/2304x1440/redstone.json"))
+        expect(!untested && Redstone.ready(in: red) && Redstone.neural("2304x1440", in: red) == false && Redstone.neural("1728x1080", in: red) == nil, "Redstone counts once it passed its test")
+        expect(Redstone.reason("x\nredstone: no space\ny") == "no space", "and its reason for stopping is shown")
+        expect(why("x") { $0.arm64 = true }.tips.contains { $0.button == "Use Rosetta" } && !why("x").tips.contains { $0.button == "Use Rosetta" }, "after a crash without Rosetta, going back to it is offered")
+        let timed = try JSONDecoder().decode(BenchRun.Result.self, from: Data(#"{"low1_fps":21.5,"windows":{"p99_ms_median":40}}"#.utf8))
+        expect(BenchRun(url: top, result: timed).low == 21.5, "the real 1% low comes first")
+
+        try sessions(top)
 
         // Prepared graphics
         let cache = fm.temporaryDirectory.appendingPathComponent("vicemac-cache-\(UUID().uuidString)"); defer { try? fm.removeItem(at: cache) }

@@ -134,6 +134,16 @@ struct Options: Codable, Equatable {
     var frameLimit = 30
     /// WinMac leaves it out by itself where macOS or the Mac doesn’t have it.
     var frameGeneration = true
+    /// Frames a second that frame generation keeps up, whatever the game makes. 0 shows one made-up frame for each real one.
+    var steadyRate = Options.standardSteadyRate()
+    /// AMD's Redstone makes the frames, where it is installed. Otherwise Apple's MetalFX does.
+    var redstone = false
+    /// Reads the controller and the keys as late as possible.
+    var antiLag = true
+    /// Less grain and flicker in fast motion. Only for MetalFX, not FSR 4.
+    var calmMotion = false
+    /// Plays without Rosetta where that Wine is installed.
+    var arm64 = true
     var motionBlur = true
     var hdr = false
     /// How bright plain white is in HDR, in nits. Nil keeps the game's own.
@@ -180,6 +190,9 @@ struct Options: Codable, Equatable {
         console = get(.console, console); lighting = get(.lighting, lighting); sharpness = get(.sharpness, sharpness)
         resolution = get(.resolution, resolution); frameLimit = get(.frameLimit, frameLimit)
         fillScreen = get(.fillScreen, fillScreen); frameGeneration = get(.frameGeneration, frameGeneration)
+        // Someone with saved settings keeps what they had, so this starts off for them.
+        steadyRate = get(.steadyRate, 0); redstone = get(.redstone, redstone); antiLag = get(.antiLag, antiLag)
+        calmMotion = get(.calmMotion, calmMotion); arm64 = get(.arm64, arm64)
         hdrWhite = get(.hdrWhite, hdrWhite); hdrShadows = get(.hdrShadows, hdrShadows); traffic = get(.traffic, traffic); crowds = get(.crowds, crowds)
         hdr = get(.hdr, hdr); fsr4 = get(.fsr4, fsr4); viewDistance = get(.viewDistance, viewDistance)
         depthOfField = get(.depthOfField, depthOfField); vignette = get(.vignette, vignette); heatHaze = get(.heatHaze, heatHaze)
@@ -231,6 +244,11 @@ struct Options: Codable, Equatable {
         }
     }
 
+    static let steadyRates = [0, 60, 80, 120]
+    /// WinMac measured the steady rate on M5 only, and advises 60 there.
+    static func hasSteadyRate(_ chip: String = Lighting.macChip) -> Bool { (Lighting.generation(chip) ?? 0) >= 5 }
+    static func standardSteadyRate(chip: String = Lighting.macChip) -> Int { hasSteadyRate(chip) ? 60 : 0 }
+
     static let macMemoryGB = Int(ProcessInfo.processInfo.physicalMemory >> 30)
     /// WinMac's own app uses its 16 GB set up to here.
     static func smallMemory(_ gb: Int = macMemoryGB) -> Bool { gb <= 16 }
@@ -241,13 +259,14 @@ struct Options: Codable, Equatable {
     }
 
     /// The switches WinMac's launch script understands.
-    func switches(fsrInstalled: Bool, memoryGB: Int = macMemoryGB) -> [String: String] {
+    func switches(fsrInstalled: Bool, memoryGB: Int = macMemoryGB, chip: String = Lighting.macChip) -> [String: String] {
         var e = [
             "RAYS": lighting == .rays ? "1" : "0",
             "WINMAC_UPSCALER_MODE": sharpness.rawValue,
             "WINMAC_CONSOLE": (console == .ps5Pro ? Console.seriesX : console).rawValue,
             "WINMAC_OUTPUT": "\(picture.size(fill: fillScreen).width)x\(picture.size(fill: fillScreen).height)",
             "WINMAC_METALFX_FG": frameGeneration ? "1" : "0",
+            "WINMAC_ANTI_LAG": antiLag ? "1" : "0",
             "WINMAC_HDR": hdr ? "1" : "0",
             "WINMAC_FSR4": fsr4 && fsrInstalled ? "1" : "0",
             "WINMAC_DRAW_SCALE": String(format: "%.2f", viewDistance),
@@ -268,6 +287,13 @@ struct Options: Codable, Equatable {
             "SDL_GAMECONTROLLER_USE_BUTTON_LABELS": prompts == .nintendo ? "0" : "1",
         ]
         if console == .ps5Pro { e["WINMAC_PRO_LOOK"] = "1" }
+        // Also sent when it is off, so a rate saved in the game's own menu doesn't win.
+        if Self.hasSteadyRate(chip) { e["WINMAC_METALFX_FG_TARGET"] = String(frameGeneration ? steadyRate : 0) }
+        if frameGeneration, redstone { e["WINMAC_REDSTONE_FG"] = "1" }
+        // The last two need the first two.
+        if calmMotion, Self.hasSteadyRate(chip), !(fsr4 && fsrInstalled) {
+            e.merge(["WINMAC_METALFX_CALM": "0.8", "WINMAC_METALFX_RIM": "1", "WINMAC_METALFX_UNDITHER": "1", "WINMAC_METALFX_FAST": "1"]) { $1 }
+        }
         if hdr, let hdrWhite { e["WINMAC_HDR_SCENE_WHITE"] = String(hdrWhite) }
         if hdr, hdrShadows > 0 { e["WINMAC_HDR_SHADOWS"] = String(hdrShadows) }
         if let traffic { e["WINMAC_TRAFFIC_DENSITY"] = String(traffic) }
@@ -365,7 +391,17 @@ final class Model: ObservableObject {
     @Published var message: String?
     @Published var backups: [Backup] = []
     @Published var lastSave: Date?
-    @Published var fsrInstalled = false
+    /// The graphics parts with FSR 4 in them. Each Wine has its own.
+    @Published private var fsrFolders: Set<String> = []
+    var fsrInstalled: Bool { fsrFolders.contains(arm64 ? "metal-arm64-fsr4" : "metal-fsr4") }
+    /// FSR 4 is there for one Wine at least, so the other gets it too.
+    var fsrAnywhere: Bool { !fsrFolders.isEmpty }
+    @Published var arm64Ready = false
+    /// Whether the game runs without Rosetta.
+    var arm64: Bool { arm64Ready && options.arm64 }
+    @Published var redstoneReady = false
+    /// What its setup is doing. Nil when it isn't running.
+    @Published var redstoneStep: String?
     @Published var metalToolchain = false
     @Published var hasXcode = false
     @Published var fsr: FSRInstall?
@@ -383,6 +419,10 @@ final class Model: ObservableObject {
     /// Nil unless a benchmark runs.
     @Published var bench: BenchProgress?
     @Published var benchRuns: [BenchRun] = []
+    @Published var sessions: [Session] = []
+    /// What the running game was started with, and how hot the Mac got since.
+    private var played: (options: Options, summary: String)?
+    private var heats: [Session.Heat] = []
     private var benchProcess: Process?
     private var quitting = false
     private var timer: Timer?
@@ -503,7 +543,9 @@ final class Model: ObservableObject {
             }
         }
         lastSave = newest
-        fsrInstalled = fm.fileExists(atPath: Paths.winmac.appendingPathComponent("target/metal-fsr4/x86_64-unix/winmac_metal.so").path)
+        fsrFolders = Set([("metal-fsr4", "x86_64-unix"), ("metal-arm64-fsr4", "aarch64-unix")].filter { fm.fileExists(atPath: Paths.winmac.appendingPathComponent("target/\($0.0)/\($0.1)/winmac_metal.so").path) }.map(\.0))
+        arm64Ready = ARM64.supported && ARM64.ready()
+        redstoneReady = Redstone.ready()
         Task.detached {
             let ok = Self.shell("/usr/bin/xcrun", ["metal", "--version"], env: Paths.xcode).status == 0
             let xcode = Self.shell("/usr/bin/xcrun", ["-f", "xcodebuild"], env: Paths.xcode).status == 0
@@ -518,7 +560,7 @@ final class Model: ObservableObject {
         guard !running, !Self.gameRunning() else { message = "Close the game first."; return }
         clearing = true
         Task {
-            let failed = await Task.detached { () -> String? in do { try Storage.clear(everything: everything); return nil } catch { return error.localizedDescription } }.value
+            let failed = await Task.detached { () -> String? in do { for cache in Storage.caches { try Storage.clear(everything: everything, in: cache) }; return nil } catch { return error.localizedDescription } }.value
             clearing = false
             if let failed { message = "Some prepared graphics couldn’t be removed: \(failed)" }
             await measure()
@@ -528,6 +570,7 @@ final class Model: ObservableObject {
     /// Whether the game may start now. Says why when it can't.
     private func canStart() -> Bool {
         guard !running else { return false }
+        if redstoneStep != nil { message = "AMD Redstone is being set up. Try again in a moment."; return false }
         if clearing { message = "The prepared graphics are being removed. Try again in a moment."; return false }
         if let problem { message = problem; return false }
         if Self.gameRunning() { message = "The game is already open."; poll(); return false }
@@ -541,6 +584,8 @@ final class Model: ObservableObject {
         env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
         env["WINMAC_METAL_HITCH_MS"] = "100"
         env.merge(options.switches(fsrInstalled: fsrInstalled)) { $1 }
+        if arm64 { env["WINMAC_WINE_ARM64"] = "1" }
+        if redstoneReady { env["WINMAC_REDSTONE_ROOT"] = Redstone.folder.path } else { env["WINMAC_REDSTONE_FG"] = nil }
         return Paths.added ? AddedWinMac.switches(for: Paths.winmac, env) : env
     }
 
@@ -574,6 +619,7 @@ final class Model: ObservableObject {
             }
             try p.run()
             try? out.close()
+            heats = []; played = prepare == nil ? (options, options.summary(fsrInstalled: fsrInstalled) + (arm64 ? ", ARM64 Wine" : "")) : nil
             startedAt = Date(); sawGame = false; preparing = prepare; preparation = prepare == nil ? nil : p; quitting = false; crash = nil
             activity = .starting
         } catch { message = "The game couldn’t start: \(error.localizedDescription)" }
@@ -582,10 +628,11 @@ final class Model: ObservableObject {
     private func ended(_ status: Int32) {
         activity = .idle
         refresh()
+        keepSession()
         if status == 0, preparing != nil { message = "The graphics are ready." }
         guard status != 0, status != 143, status != 137, !quitting else { return }
         var run = CrashHelp.Run()
-        run.options = options; run.opened = sawGame; run.preparing = preparing != nil; run.fsr = fsrInstalled
+        run.options = options; run.opened = sawGame; run.preparing = preparing != nil; run.fsr = fsrInstalled; run.arm64 = arm64
         run.mods = Mod.list().filter(\.on).map(\.name)
         let since = startedAt
         Task {
@@ -603,6 +650,40 @@ final class Model: ObservableObject {
         }
     }
 
+    /// Reads only the lines about speed, since the log of a long evening is big.
+    private func keepSession() {
+        guard sawGame, let played, UserDefaults.standard.object(forKey: "recordSessions") as? Bool ?? true else { return }
+        self.played = nil
+        let start = startedAt, heats = heats
+        Task {
+            let kept = await Task.detached { () -> [Session]? in
+                let lines = Self.shell("/usr/bin/grep", ["-aE", "metal frame (summary|times)", Paths.log.path]).output
+                guard let new = Session.read(lines, start: start, heats: heats, options: played.options, summary: played.summary, winmac: Installed.winmacVersion()) else { return nil }
+                do { try new.save() } catch { return nil }
+                return Session.all()
+            }.value
+            if let kept { sessions = kept }
+        }
+    }
+
+    func remove(_ session: Session) {
+        do { try FileManager.default.trashItem(at: session.url, resultingItemURL: nil) } catch { message = "The session couldn’t be moved to the Trash: \(error.localizedDescription)" }
+        sessions = Session.all()
+    }
+
+    /// Every 10 seconds while playing. One look at the sensors takes about 30 ms, mostly waiting.
+    private func feelHeat() {
+        let at = Date().timeIntervalSince(startedAt)
+        guard played != nil, at - (heats.last?.at ?? -10) >= 9 else { return }
+        let hot = ProcessInfo.processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue
+        heats.append(.init(at: at, celsius: nil, hot: hot))
+        let n = heats.count - 1, start = startedAt
+        Task {
+            let celsius = await Task.detached(priority: .utility) { Sensors.hottest() }.value
+            if start == startedAt, heats.indices.contains(n) { heats[n] = .init(at: at, celsius: celsius, hot: hot) }
+        }
+    }
+
     /// Ends a preparation. It runs in a chain of scripts, so everything below them goes too. What is finished stays.
     func stopPreparing() {
         guard let top = preparation, top.isRunning else { return }
@@ -617,9 +698,12 @@ final class Model: ObservableObject {
 
     func forceQuit() {
         quitting = true
-        let wine = Paths.winmac.appendingPathComponent("target/wine-cx/bin/wineserver").path
-        let prefix = Paths.winmac.appendingPathComponent("target/wineprefix-play").path
-        Task.detached { _ = Self.shell(wine, ["-k"], env: ["WINEPREFIX": prefix]) }
+        let target = Paths.winmac.appendingPathComponent("target")
+        Task.detached {
+            for (wine, prefix) in ARM64.wines where FileManager.default.fileExists(atPath: target.appendingPathComponent(prefix).path) {
+                _ = Self.shell(target.appendingPathComponent("\(wine)/bin/wineserver").path, ["-k"], env: ["WINEPREFIX": target.appendingPathComponent(prefix).path])
+            }
+        }
     }
 
     // MARK: Benchmark
@@ -713,7 +797,7 @@ final class Model: ObservableObject {
         defer { try? file.close() }
         try? file.seek(toOffset: end > 120_000 ? end - 120_000 : 0)
         activity = Activity.read(String(decoding: (try? file.readToEnd()) ?? Data(), as: UTF8.self))
-        if case .playing = activity { sawGame = true }
+        if case .playing = activity { sawGame = true; feelHeat() }
     }
 
     nonisolated static func gameRunning() -> Bool {
@@ -738,7 +822,7 @@ final class Model: ObservableObject {
     /// Takes effect when VIceMac opens again. Nil for the official WinMac.
     func useWinMac(_ path: String?) {
         guard !running, !Self.gameRunning() else { message = "Close the game first."; return }
-        guard !installingFSR, !clearing, !gettingHook else { message = "Wait until VIceMac has finished what it’s doing."; return }
+        guard !installingFSR, redstoneStep == nil, !clearing, !gettingHook else { message = "Wait until VIceMac has finished what it’s doing."; return }
         if let path {
             do { _ = try AddedWinMac.check(URL(fileURLWithPath: path)) } catch { message = error.localizedDescription; return }
         }
@@ -852,8 +936,36 @@ final class Model: ObservableObject {
             }
             fsr = nil
             refresh()
-            NSApp.requestUserAttention(.informationalRequest)
+            NSApplication.shared.requestUserAttention(.informationalRequest)
         }
+    }
+
+    /// Gets Redstone ready, and with ARM64 Wine its Neural Engine part for the picture size in use. Nothing is loaded twice.
+    func setUpRedstone() {
+        guard redstoneStep == nil, !running else { return }
+        let size = options.switches(fsrInstalled: fsrInstalled)["WINMAC_OUTPUT"] ?? ""
+        let neural = redstoneNeedsNeural
+        let first = !redstoneReady
+        redstoneStep = first ? "Loading it from AMD and converting it for your Mac" : "Checking it"
+        let script = Paths.winmac.appendingPathComponent(Redstone.script).path
+        let env = Paths.xcode.merging(["PATH": "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin", "WINMAC_REDSTONE_ROOT": Redstone.folder.path]) { $1 }
+        Task {
+            let awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: "Setting up AMD Redstone")
+            defer { ProcessInfo.processInfo.endActivity(awake); redstoneStep = nil; refresh() }
+            let made = await Task.detached { Self.shell("/bin/sh", [script, "--yes"], env: env) }.value
+            guard made.status == 0 else { message = "AMD Redstone couldn’t be set up. The game uses Apple’s MetalFX instead.\n\n\(Redstone.reason(made.output))"; return }
+            if first { options.redstone = true }
+            guard neural else { return }
+            redstoneStep = "Preparing the Neural Engine for \(size.replacingOccurrences(of: "x", with: " × "))"
+            let tried = await Task.detached { Self.shell("/bin/sh", [script, "--neural", size], env: env) }.value
+            if tried.status != 0 { message = "The Neural Engine can’t be used for AMD Redstone at this size, so the graphics chip does all of the work.\n\n\(Redstone.reason(tried.output))" }
+        }
+    }
+
+    /// macOS gives the Neural Engine to no program under Rosetta, and WinMac uses it from M3 on.
+    var redstoneNeedsNeural: Bool {
+        let size = options.switches(fsrInstalled: fsrInstalled)["WINMAC_OUTPUT"] ?? ""
+        return arm64 && (Lighting.generation() ?? 0) >= 3 && Redstone.sizes.contains(size) && Redstone.neural(size) == nil
     }
 
     /// Runs a part of the FSR 4 install, keeping its output in a log and its progress on the page.
@@ -916,7 +1028,7 @@ final class Model: ObservableObject {
         let switches = options.switches(fsrInstalled: fsrInstalled).sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: " ")
         return """
         \(sysctl("machdep.cpu.brand_string")), \((Int(sysctl("hw.memsize")) ?? 0) >> 30) GB, macOS \(ProcessInfo.processInfo.operatingSystemVersionString)
-        WinMac \(Installed.winmacVersion() ?? "not installed"), engine \(Installed.readyBuiltVersion() ?? "built from source or missing")\(Paths.added ? ", not the official copy: \(Paths.winmac.path)" : "")
+        WinMac \(Installed.winmacVersion() ?? "not installed"), engine \(Installed.readyBuiltVersion() ?? "built from source or missing"), \(arm64 ? "ARM64 Wine" : "Rosetta 2")\(Paths.added ? ", not the official copy: \(Paths.winmac.path)" : "")
         \(switches)
         \(crash.map { "\n\($0.title)\n\($0.details)\n" } ?? "")
 

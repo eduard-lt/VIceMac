@@ -47,6 +47,16 @@ struct Storage: Equatable {
 
     static let graphics = Paths.winmac.appendingPathComponent("target/wineprefix-play/drive_c/users/crossover/AppData/Local/winmac/cache")
 
+    /// Native ARM64 Wine keeps its own. Only those that are there.
+    static var caches: [URL] {
+        let fm = FileManager.default
+        return ([graphics] + ARM64.wines.dropFirst().compactMap { _, prefix in
+            let users = Paths.winmac.appendingPathComponent("target/\(prefix)/drive_c/users")
+            return ((try? fm.contentsOfDirectory(at: users, includingPropertiesForKeys: nil)) ?? [])
+                .map { $0.appendingPathComponent("AppData/Local/winmac/cache") }.first { fm.fileExists(atPath: $0.path) }
+        }).filter { fm.fileExists(atPath: $0.path) }
+    }
+
     static func text(_ bytes: Int64) -> String { ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file) }
 
     static func free() -> Int64? {
@@ -56,7 +66,7 @@ struct Storage: Equatable {
 
     /// Reads whole folders, so keep it off the main thread.
     static func measure(game: String) -> Storage {
-        let cache = size(graphics)
+        let cache = caches.reduce(0) { $0 + size($1) }
         return Storage(parts: [
             Part(title: "Game", detail: "Your own copy", url: URL(fileURLWithPath: game), bytes: size(URL(fileURLWithPath: game))),
             Part(title: "Prepared graphics", detail: "Grows as you play and when you change picture settings", url: graphics, bytes: cache),

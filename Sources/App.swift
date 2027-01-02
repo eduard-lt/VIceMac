@@ -37,12 +37,12 @@ struct VIceMacApp: App {
 }
 
 enum Page: String, CaseIterable, Identifiable {
-    case play = "Play", picture = "Picture", enhanced = "Enhanced", benchmark = "Benchmark", advanced = "Advanced", keyboard = "Keyboard", controller = "Controller", mods = "Mods", saves = "Saves", setup = "Setup"
+    case play = "Play", picture = "Picture", enhanced = "Enhanced", benchmark = "Benchmark", history = "History", advanced = "Advanced", keyboard = "Keyboard", controller = "Controller", mods = "Mods", saves = "Saves", setup = "Setup"
     var id: String { rawValue }
     /// Florida Driving Sim has its own settings, so only these are left.
     static func pages(for port: Port) -> [Page] { port == .winmac ? allCases : [.play, .saves, .setup] }
     var symbol: String {
-        switch self { case .play: "play.fill"; case .picture: "sparkles.tv"; case .enhanced: "cloud.sun.fill"; case .benchmark: "gauge.with.dots.needle.67percent"; case .advanced: "slider.horizontal.3"; case .keyboard: "keyboard.fill"; case .controller: "gamecontroller.fill"; case .mods: "puzzlepiece.extension.fill"; case .saves: "externaldrive.fill"; case .setup: "wrench.and.screwdriver.fill" }
+        switch self { case .play: "play.fill"; case .picture: "sparkles.tv"; case .enhanced: "cloud.sun.fill"; case .benchmark: "gauge.with.dots.needle.67percent"; case .history: "chart.xyaxis.line"; case .advanced: "slider.horizontal.3"; case .keyboard: "keyboard.fill"; case .controller: "gamecontroller.fill"; case .mods: "puzzlepiece.extension.fill"; case .saves: "externaldrive.fill"; case .setup: "wrench.and.screwdriver.fill" }
     }
 }
 
@@ -92,6 +92,7 @@ struct Root: View {
                 case .picture: PicturePage()
                 case .enhanced: EnhancedPage()
                 case .benchmark: BenchmarkPage()
+                case .history: HistoryPage()
                 case .advanced: AdvancedPage()
                 case .keyboard: KeyboardPage()
                 case .controller: ControllerPage()
@@ -352,6 +353,14 @@ struct PicturePage: View {
                     note("WinMac \(old) doesn’t know this limit, so the game stays at 30. Update WinMac in Setup.")
                 }
                 Switch(title: "Frame generation", detail: "Shows a made-up frame between every two, so 30 looks closer to 60. Can leave ghosts behind cars and around wires. Needs macOS 26.", on: $model.options.frameGeneration)
+                if model.options.frameGeneration { steady; redstone }
+                Switch(title: "Anti-lag", detail: "Reads the controller and keys as late as possible, so the game reacts sooner.", on: $model.options.antiLag)
+                if Options.hasSteadyRate(), !(model.options.fsr4 && model.fsrInstalled) {
+                    Switch(title: "Calmer motion", detail: "Less grain and flicker while you drive or turn fast. Fast things get a little softer. Made for M5, and only works without FSR 4.", on: $model.options.calmMotion)
+                }
+                if let old = installer.installed.winmac, Release.newer("0.1.23", than: old) {
+                    note("WinMac \(old) is too old for \(Options.hasSteadyRate() ? "the steady frame rate, calmer motion and anti-lag" : "anti-lag"). Update WinMac in Setup.")
+                }
                 Switch(title: "HDR", detail: "Brighter highlights on the XDR display. On M5 Macs it also takes most of the tearing out of frame generation. Turn it off if the picture freezes at the start.", on: $model.options.hdr)
                 if model.options.hdr {
                     Row(title: "HDR brightness", detail: "Raise it if HDR looks too dark, lower it if white walls glow. Needs macOS 26.") {
@@ -414,6 +423,40 @@ struct PicturePage: View {
         if model.options.console != .seriesS { return "\(now) Higher is crisper and slower." }
         if !model.options.fillScreen { return "\(now) Series S can go up to 1440p when “Fill the MacBook screen” is on." }
         return model.options.picture == .p1440 ? "\(now) Crisper, and heavier. Set Sharpness to Fastest to keep most of the speed." : "\(now) 1440p is crisper and heavier."
+    }
+
+    @ViewBuilder private var steady: some View {
+        if Options.hasSteadyRate() {
+            Row(title: "Steady frame rate", detail: "Made for M5. Adds as many made-up frames as it takes to show this many a second. 60 is the best start. 80 and 120 need a 120 Hz screen.") {
+                Picker("Steady frame rate", selection: $model.options.steadyRate) { ForEach(Options.steadyRates, id: \.self) { Text($0 == 0 ? "Off" : "\($0)").tag($0) } }
+                    .pickerStyle(.segmented).labelsHidden().fixedSize()
+            }
+        }
+    }
+
+    /// Who makes the frames.
+    @ViewBuilder private var redstone: some View {
+        let size = model.options.switches(fsrInstalled: model.fsrInstalled)["WINMAC_OUTPUT"] ?? ""
+        if let step = model.redstoneStep {
+            Row(title: "Setting up AMD Redstone", detail: step + ". You can use the other pages meanwhile.") { ProgressView().controlSize(.small) }
+        } else if model.redstoneReady {
+            Row(title: "Made by", detail: "AMD Redstone uses a neural network. " + (model.arm64 ? "The Neural Engine does most of its work." : "Under Rosetta the graphics chip does all of its work, which costs speed.")) {
+                Picker("Made by", selection: $model.options.redstone) { Text("Apple MetalFX").tag(false); Text("AMD Redstone").tag(true) }
+                    .pickerStyle(.segmented).labelsHidden().fixedSize()
+            }
+            if model.options.redstone {
+                if !Redstone.sizes.contains(size) { note("AMD Redstone doesn’t have this resolution, so MetalFX makes the frames.") }
+                else if model.redstoneNeedsNeural {
+                    Row(title: "Neural Engine", detail: "Has to be prepared once for each resolution. Until then the graphics chip does the work.") {
+                        Button("Prepare") { model.setUpRedstone() }.disabled(model.running || installer.busy)
+                    }
+                }
+            }
+        } else if Redstone.supported, FileManager.default.fileExists(atPath: Paths.winmac.appendingPathComponent(Redstone.script).path) {
+            Row(title: "AMD Redstone", detail: "Another maker for these frames, with a neural network. Loads up to 40 MB from AMD and Khronos on GitHub. Works best with Native ARM64 Wine, which is on the Setup page.") {
+                Button("Install") { model.setUpRedstone() }.disabled(model.running || installer.busy)
+            }
+        }
     }
 
     @ViewBuilder var fsr: some View {
